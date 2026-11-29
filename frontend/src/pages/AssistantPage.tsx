@@ -6,7 +6,8 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { Link } from "react-router-dom";
+import { createPortal } from "react-dom";
+import { Link, useOutletContext } from "react-router-dom";
 import { api, ApiError } from "../api/client";
 import type { SearchMode } from "../api/contracts";
 import {
@@ -19,7 +20,6 @@ import { useAuth } from "../context/AuthContext";
 import { Icon } from "../components/Icon";
 import { SourceDrawer } from "../components/SourceDrawer";
 import { ConversationHistory } from "../components/ConversationHistory";
-import { ScoringDebug } from "../components/ScoringDebug";
 import type { Message, PreviewSelection } from "../types";
 
 const suggestions = [
@@ -39,8 +39,21 @@ const suggestions = [
     icon: "check" as const,
   },
 ];
+
+function mergeSavedMessages(current: Message[], saved: Message[]): Message[] {
+  const remaining = new Map(saved.map((message) => [message.id, message]));
+  const retained = current.flatMap((message) => {
+    if (message.search_mode) return [message];
+    const updated = remaining.get(message.id);
+    remaining.delete(message.id);
+    return updated ? [updated] : [];
+  });
+  return [...retained, ...remaining.values()];
+}
+
 export function AssistantPage() {
   const { session } = useAuth();
+  const assistantSidebar = useOutletContext<HTMLDivElement | null>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [question, setQuestion] = useState("");
   const [searchMode, setSearchMode] = useState<SearchMode>("hybrid");
@@ -70,7 +83,10 @@ export function AssistantPage() {
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, busy]);
-  async function ask(value: string, mode: SearchMode = searchMode) {
+  async function ask(
+    value: string,
+    retrievalMode: SearchMode | null = searchOnly ? searchMode : null,
+  ) {
     const query = value.trim();
     if (
       !query ||
@@ -82,21 +98,27 @@ export function AssistantPage() {
       return;
     sending.current = true;
     const request = ++requestNumber.current;
+    const questionId = crypto.randomUUID();
     setMessages((previous) => [
       ...previous,
-      { id: crypto.randomUUID(), kind: "user", content: query },
+      {
+        id: questionId,
+        kind: "user",
+        content: query,
+        search_mode: retrievalMode ?? undefined,
+      },
     ]);
     setQuestion("");
     setBusy(true);
-    let savedId = conversationId;
+    let savedId = retrievalMode === null ? conversationId : null;
     try {
-      let ephemeral = searchOnly;
-      if (!ephemeral && !savedId) {
+      if (retrievalMode === null && !savedId) {
         try {
           const created = await api.createConversation(
             session!.access_token,
             query.slice(0, 80),
           );
+          setHistoryRevision((value) => value + 1);
           if (request !== requestNumber.current) return;
           savedId = created.conversation_id;
           setConversationId(savedId);
@@ -107,25 +129,34 @@ export function AssistantPage() {
           )
             throw reason;
           if (request !== requestNumber.current) return;
-          ephemeral = true;
+          retrievalMode = searchMode;
+          setMessages((previous) =>
+            previous.map((message) =>
+              message.id === questionId
+                ? { ...message, search_mode: searchMode }
+                : message,
+            ),
+          );
           setSearchOnly(true);
           setServiceNotice(
             "Conversation saving is not available on this backend yet. This conversation is search-only and will not be saved.",
           );
         }
       }
-      if (!ephemeral && savedId) {
+      if (savedId) {
         await api.sendMessage(savedId, query, session!.access_token);
+        setHistoryRevision((value) => value + 1);
         if (request !== requestNumber.current) return;
         const conversation = await api.conversation(
           savedId,
           session!.access_token,
         );
         if (request === requestNumber.current) {
-          setMessages(toMessages(conversation.messages));
-          setHistoryRevision((value) => value + 1);
+          const saved = toMessages(conversation.messages);
+          setMessages((previous) => mergeSavedMessages(previous, saved));
         }
-      } else {
+      } else if (retrievalMode !== null) {
+        const mode = retrievalMode;
         const response = toAssistantResponse(
           await api.search(query, session!.access_token, { search_mode: mode }),
         );
@@ -154,7 +185,7 @@ export function AssistantPage() {
             id: crypto.randomUUID(),
             kind: "assistant",
             failed: true,
-            search_mode: mode,
+            search_mode: retrievalMode ?? undefined,
             content:
               reason instanceof Error
                 ? reason.message
@@ -193,6 +224,8 @@ export function AssistantPage() {
     setCopied("");
     clearTimeout(copyTimer.current);
     setConversationId(null);
+    setSearchOnly(false);
+    setServiceNotice("");
     setLoadingConversation(false);
     setLoadError("");
     sending.current = false;
@@ -238,50 +271,63 @@ export function AssistantPage() {
       copyTimer.current = setTimeout(() => setCopied(""), 2000);
     } catch {
       setCopyError(
-        "Clipboard access is unavailable. Select the answer text to copy it.",
+        "Clipboard access is unavailable. Select the text to copy it.",
       );
     }
   }
   return (
     <div className="assistant-page">
+      {assistantSidebar && createPortal(
+        <>
+          <div className="assistant-sidebar-actions">
+            <button
+              type="button"
+              className={`nav-link ${searchOnly ? "active" : ""}`}
+              aria-label="Search mode"
+              aria-pressed={searchOnly}
+              title="Search mode"
+              onClick={() => {
+                setSearchOnly((active) => !active);
+                setServiceNotice("");
+                input.current?.focus({ preventScroll: true });
+              }}
+            >
+              <Icon name="search" />
+              <span className="sidebar-text">Search mode</span>
+            </button>
+            <button
+              type="button"
+              className="nav-link"
+              aria-label="New conversation"
+              title="New conversation"
+              onClick={newConversation}
+            >
+              <Icon name="plus" />
+              <span className="sidebar-text">New conversation</span>
+            </button>
+          </div>
+          <ConversationHistory
+            token={session!.access_token}
+            activeId={conversationId}
+            revision={historyRevision}
+            onSelect={(id) => void loadConversation(id)}
+            onDeleted={(id) => {
+              if (id === conversationId) newConversation();
+            }}
+          />
+        </>,
+        assistantSidebar,
+      )}
       <header className="page-heading">
         <div>
           <h1>Knowledge assistant</h1>
-          <p>Ask a question. Find an answer backed by your documents.</p>
+          <p>
+            {searchOnly
+              ? "Find matching document excerpts. Searches aren’t saved."
+              : "Get answers backed by your documents. Conversations are saved to your history."}
+          </p>
         </div>
-        <button className="button secondary" onClick={newConversation}>
-          <Icon name="plus" size={17} />
-          New conversation
-        </button>
       </header>
-      <ConversationHistory
-        token={session!.access_token}
-        activeId={conversationId}
-        revision={historyRevision}
-        onSelect={(id) => void loadConversation(id)}
-        onDeleted={(id) => {
-          if (id === conversationId) newConversation();
-        }}
-      />
-      <div className="conversation-options">
-        <label>
-          <input
-            type="checkbox"
-            checked={!searchOnly}
-            onChange={(event) => {
-              newConversation();
-              setSearchOnly(!event.target.checked);
-              setServiceNotice("");
-            }}
-          />{" "}
-          Save conversation
-        </label>
-        <span>
-          {searchOnly
-            ? "Search-only · messages are not saved"
-            : "Saved conversations use the server retrieval settings."}
-        </span>
-      </div>
       {serviceNotice && (
         <p className="notice" role="status">
           {serviceNotice}
@@ -328,11 +374,15 @@ export function AssistantPage() {
             <div className="welcome-symbol">
               <Icon name="sparkles" size={34} />
             </div>
-            <span className="eyebrow">LESS SEARCHING. MORE CLARITY.</span>
-            <h2>What would you like to know?</h2>
+            <h2>
+              {searchOnly
+                ? "What would you like to find?"
+                : "What would you like to know?"}
+            </h2>
             <p>
-              Explore policies, find guidance, and get answers
-              <br className="desktop-break" /> with sources you can verify.
+              {searchOnly
+                ? "Search policies and other documents using the retrieval method below."
+                : "Explore policies, find guidance, and get answers with sources you can verify."}
             </p>
             <div className="suggestion-grid">
               {suggestions.map((item) => (
@@ -372,7 +422,9 @@ export function AssistantPage() {
                 <div className="message-body">
                   <div className="message-label">
                     {message.kind === "assistant"
-                      ? "Knowledge assistant"
+                      ? message.search_mode
+                        ? "Search results"
+                        : "Knowledge assistant"
                       : "You"}
                     {message.created_at && (
                       <time
@@ -432,7 +484,11 @@ export function AssistantPage() {
                           name={copied === message.id ? "check" : "copy"}
                           size={15}
                         />
-                        {copied === message.id ? "Copied" : "Copy answer"}
+                        {copied === message.id
+                          ? "Copied"
+                          : message.search_mode
+                            ? "Copy results"
+                            : "Copy answer"}
                       </button>
                       {!!message.citations?.length && (
                         <span>
@@ -451,7 +507,7 @@ export function AssistantPage() {
                         );
                         const previous = messages[position - 1];
                         if (previous)
-                          void ask(previous.content, message.search_mode);
+                          void ask(previous.content, message.search_mode ?? null);
                       }}
                       disabled={busy}
                     >
@@ -479,24 +535,23 @@ export function AssistantPage() {
         )}
       </div>
       <div className="composer-area">
-        <div className="search-controls">
-          <label htmlFor="search-mode">Search mode</label>
-          <select
-            id="search-mode"
-            value={searchMode}
-            onChange={(event) =>
-              setSearchMode(event.target.value as SearchMode)
-            }
-            disabled={busy || !searchOnly || loadingConversation || !!loadError}
-          >
-            <option value="hybrid">Hybrid</option>
-            <option value="semantic">Semantic</option>
-            <option value="keyword">Keyword</option>
-          </select>
-          {!searchOnly && (
-            <span>Use search-only mode to select retrieval mode.</span>
-          )}
-        </div>
+        {searchOnly && (
+          <div className="search-controls">
+            <label htmlFor="retrieval-method">Retrieval method</label>
+            <select
+              id="retrieval-method"
+              value={searchMode}
+              onChange={(event) =>
+                setSearchMode(event.target.value as SearchMode)
+              }
+              disabled={busy}
+            >
+              <option value="hybrid">Hybrid</option>
+              <option value="semantic">Semantic</option>
+              <option value="keyword">Keyword</option>
+            </select>
+          </div>
+        )}
         {copyError && (
           <p className="notice error" role="alert">
             {copyError}
@@ -512,7 +567,7 @@ export function AssistantPage() {
             value={question}
             onChange={(event) => setQuestion(event.target.value)}
             onKeyDown={keydown}
-            placeholder="Ask a question about your documents…"
+            placeholder={searchOnly ? "Search your documents…" : "Ask a question about your documents…"}
             rows={2}
             maxLength={500}
             disabled={busy || loadingConversation || !!loadError}
@@ -542,9 +597,6 @@ export function AssistantPage() {
           Review the sources to verify important details.
         </p>
       </div>
-      {import.meta.env.DEV && productRole(session!.user.role) === "admin" && (
-        <ScoringDebug token={session!.access_token} />
-      )}
       {selection && (
         <SourceDrawer selection={selection} onClose={closePreview} />
       )}

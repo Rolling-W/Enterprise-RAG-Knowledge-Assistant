@@ -11,6 +11,7 @@ type IconName =
   | "search"
   | "chevron"
   | "copy"
+  | "trash"
   | "plus"
   | "shield"
   | "eye"
@@ -31,6 +32,7 @@ const paths: Record<IconName, string> = {
   search: "M21 21l-4.5-4.5M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0Z",
   chevron: "m9 5 7 7-7 7",
   copy: "M9 9h12v12H9V9ZM15 5V3H3v12h2",
+  trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
   plus: "M12 5v14M5 12h14",
   shield: "m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Zm-4 9 3 3 5-6",
   eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",

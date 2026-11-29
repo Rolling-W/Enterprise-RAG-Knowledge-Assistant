@@ -23,6 +23,36 @@ Enterprise RAG Knowledge Assistant ingests internal PDF, Markdown, and text docu
 | PostgreSQL | localhost:5433 | Database |
 | Ollama | http://localhost:11434 | Local model API, optional |
 
+## Windows workstation restart
+
+With the project `.venv`, current backend requirements, frontend `node_modules`,
+and `.venv/local-qdrant/qdrant.exe` installed, run from the project root:
+
+```powershell
+.\start-local.cmd
+```
+
+This starts or reuses PostgreSQL, Qdrant, the backend, and the frontend. For the
+project-local PostgreSQL setup, put the Windows binaries under `.venv/pgsql`,
+initialize `.venv/postgres-data` with the `erag` role and development password
+from `.env.example`, and create the `erag` database. The launcher starts that
+cluster on `127.0.0.1:5433` and applies Alembic migrations. To use an existing
+PostgreSQL instance, set `DATABASE_URL` in PowerShell and apply migrations there
+with `python -m alembic upgrade head` before launching.
+
+Open **http://localhost:5173/**. Logs are in `.venv/run-logs/`. Rerun the launcher
+after a reboot.
+On Windows with Python 3.13, the PDF parser also requires explicitly installing
+`unstructured-inference` into `.venv` if it was omitted by `unstructured[pdf]`.
+The local Qdrant executable is available from the official Qdrant GitHub releases;
+Docker users can use the Compose setup below instead.
+
+`npm run dev` inside `frontend` starts only the frontend. The Python environment
+activation does not start the backend. Keep the frontend on port **5173**, which
+the backend allows for CORS; if it is occupied, use the existing page or stop the
+previous frontend process. Vite now reports the occupied port instead of silently
+switching to 5174, where browser login requests would be blocked.
+
 ## Quick Start with Docker
 
 Docker Compose is the recommended deployment method.
