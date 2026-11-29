@@ -6,6 +6,8 @@ import { productRole } from "../api/adapters";
 
 export function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
+  const [assistantSidebar, setAssistantSidebar] =
+    useState<HTMLDivElement | null>(null);
   const { session, signOut } = useAuth();
   const { pathname } = useLocation();
   const user = session!.user;
@@ -61,6 +63,7 @@ export function AppLayout() {
             <span className="sidebar-text">Document library</span>
           </NavLink>
         </nav>
+        <div className="assistant-sidebar" ref={setAssistantSidebar} />
         <div className="sidebar-bottom">
           <div
             className="scope-note"
@@ -108,7 +111,7 @@ export function AppLayout() {
           </div>
         </header>
         <main className="workspace-content">
-          <Outlet />
+          <Outlet context={assistantSidebar} />
         </main>
       </div>
     </div>

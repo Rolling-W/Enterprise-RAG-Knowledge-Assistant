@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, ApiError } from "../api/client";
 import type { ConversationSummary, Page } from "../api/contracts";
 import { Dialog } from "./Dialog";
+import { Icon } from "./Icon";
 
 export function ConversationHistory({
   token,
@@ -87,73 +89,78 @@ export function ConversationHistory({
     }
   }
   return (
-    <details className="conversation-history" open>
-      <summary>Conversation history</summary>
-      <div className="history-toolbar">
-        <span>Only your saved conversations</span>
-        <button
-          className="text-button"
-          disabled={loading}
-          onClick={() => setRefresh((value) => value + 1)}
-        >
-          Refresh history
-        </button>
-      </div>
-      {loading && <p role="status">Loading history…</p>}
+    <div className="conversation-history">
       {error && (
-        <p className="notice" role="status">
-          {error}
-        </p>
+        <>
+          <p className="history-status" role="status">{error}</p>
+          <button
+            type="button"
+            className="text-button"
+            disabled={loading}
+            onClick={() => setRefresh((value) => value + 1)}
+          >
+            Retry history
+          </button>
+        </>
+      )}
+      {loading && !data.items.length && (
+        <p className="history-status" role="status">Loading history…</p>
       )}
       {!loading && !error && !data.items.length && (
-        <p>No saved conversations yet.</p>
+        <p className="history-status">No saved conversations yet.</p>
       )}
-      <ul className="history-list">
-        {data.items.map((conversation) => (
-          <li key={conversation.conversation_id}>
-            <button
-              className="history-item"
-              aria-current={
-                conversation.conversation_id === activeId ? "true" : undefined
-              }
-              onClick={() => onSelect(conversation.conversation_id)}
-            >
-              <strong>{conversation.title || "Untitled conversation"}</strong>
-              <time dateTime={conversation.updated_at}>
-                {new Date(conversation.updated_at).toLocaleString()}
-              </time>
-            </button>
-            <button
-              className="text-button"
-              aria-label={`Delete conversation ${conversation.title || "Untitled conversation"}`}
-              onClick={() => {
-                setTarget(conversation);
-                setDeleteError("");
-              }}
-            >
-              Delete
-            </button>
-          </li>
-        ))}
+      <ul className="history-list" aria-label="Conversation history">
+        {data.items.map((conversation) => {
+          const title = conversation.title || "Untitled conversation";
+          return (
+            <li key={conversation.conversation_id}>
+              <button
+                type="button"
+                className="history-item"
+                title={title}
+                aria-current={
+                  conversation.conversation_id === activeId ? "true" : undefined
+                }
+                onClick={() => onSelect(conversation.conversation_id)}
+              >
+                <span>{title}</span>
+              </button>
+              <button
+                type="button"
+                className="icon-button history-delete"
+                aria-label={`Delete conversation ${title}`}
+                title="Delete conversation"
+                onClick={() => {
+                  setTarget(conversation);
+                  setDeleteError("");
+                }}
+              >
+                <Icon name="trash" size={16} />
+              </button>
+            </li>
+          );
+        })}
       </ul>
       {data.total > data.page_size && (
         <div className="pagination">
           <button
+            aria-label="Previous history page"
             disabled={loading || page === 1}
             onClick={() => setPage((value) => value - 1)}
           >
-            Previous history page
+            <Icon name="chevron" size={16} />
           </button>
           <span>Page {page}</span>
           <button
+            aria-label="Next history page"
             disabled={loading || page * data.page_size >= data.total}
             onClick={() => setPage((value) => value + 1)}
           >
-            Next history page
+            <Icon name="chevron" size={16} />
           </button>
         </div>
       )}
-      {target && (
+      {target && createPortal(
         <Dialog title="Delete conversation?" onClose={close} busy={deleting}>
           <p>{target.title || "Untitled conversation"}</p>
           <p>This removes the saved conversation and its messages.</p>
@@ -178,8 +185,9 @@ export function ConversationHistory({
               {deleting ? "Deleting…" : "Confirm"}
             </button>
           </div>
-        </Dialog>
+        </Dialog>,
+        document.body,
       )}
-    </details>
+    </div>
   );
 }

@@ -20,7 +20,7 @@ and set VITE_API_MODE=mock for an independent demo; restart Vite after changes.
   re-indexing and confirmed deletion using backend-provided available_actions.
 - Saved conversation history, restore with ordered messages/citations and delete.
 - Citation page/line coordinates and unavailable-source states.
-- Admin-only development scoring diagnostics; production hides the inspector.
+- The scoring diagnostics inspector is currently hidden from the assistant page.
 - User / Staff / Admin shortcuts with password demo123. For existing demo emails,
   staff@enterprise.local maps to user, manager@enterprise.local to staff and
   executive@enterprise.local to admin.
@@ -35,7 +35,9 @@ not yet passed the updated cross-layer acceptance plan. Missing APIs show
 explicit unavailable states. Unsupported conversation creation switches to
 clearly marked search-only mode, using real retrieval in live mode.
 Saved messages currently use server retrieval settings because the message
-contract accepts content only. Search-only mode supports keyword/semantic/hybrid.
+contract accepts content only. Search mode can be toggled within a conversation
+and supports keyword, semantic, and hybrid retrieval. Search turns appear in the
+open conversation and are discarded when it is reopened from saved history.
 
 The aligned access contract keeps user `clearance_level`, document
 `permission_level`, and document `department_id` separate. The backend still

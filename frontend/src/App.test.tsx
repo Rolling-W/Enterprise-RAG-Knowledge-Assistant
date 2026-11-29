@@ -1,6 +1,5 @@
 import {
   act,
-  fireEvent,
   render,
   screen,
   waitFor,
@@ -129,7 +128,7 @@ describe("Sprint 4 frontend workflows", () => {
       await screen.findByRole("button", { name: "Next history page" }),
     );
     await userEvent.click(
-      await screen.findByRole("button", { name: /Saved 20.*2026/ }),
+      await screen.findByRole("button", { name: "Saved 20" }),
     );
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "unavailable or belongs to another account",
@@ -153,7 +152,7 @@ describe("Sprint 4 frontend workflows", () => {
   });
   it("does not render cached citation content after the detail endpoint denies access", async () => {
     await signIn();
-    await userEvent.click(screen.getByLabelText("Save conversation"));
+    await userEvent.click(screen.getByRole("button", { name: "Search mode" }));
     await ask();
     const source = await screen.findByRole("button", {
       name: /Employee_Handbook.pdf/,
@@ -390,6 +389,15 @@ describe("Sprint 4 frontend workflows", () => {
   });
   it("saves and reloads messages/citations across navigation, and deletes a saved conversation", async () => {
     await signIn();
+    const sidebar = within(screen.getByRole("complementary"));
+    const searchMode = sidebar.getByRole("button", { name: "Search mode" });
+    const newConversation = sidebar.getByRole("button", { name: "New conversation" });
+    expect(screen.queryByRole("checkbox", { name: "Save conversation" })).not.toBeInTheDocument();
+    await userEvent.click(searchMode);
+    expect(screen.getByLabelText("Retrieval method")).toBeEnabled();
+    await userEvent.click(newConversation);
+    expect(searchMode).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByLabelText("Retrieval method")).not.toBeInTheDocument();
     await ask();
     expect(
       await screen.findByRole("button", { name: /Employee_Handbook.pdf/ }),
@@ -405,8 +413,9 @@ describe("Sprint 4 frontend workflows", () => {
     expect(
       screen.getByRole("heading", { name: "What would you like to know?" }),
     ).toBeInTheDocument();
+    expect(sidebar.queryByText("Conversation history")).not.toBeInTheDocument();
     await userEvent.click(
-      await screen.findByRole("button", { name: /annual leave.*2026/ }),
+      await sidebar.findByRole("button", { name: "annual leave" }),
     );
     expect(
       await screen.findByRole("button", { name: /Employee_Handbook.pdf/ }),
@@ -416,14 +425,16 @@ describe("Sprint 4 frontend workflows", () => {
       screen.getByRole("link", { name: "Knowledge assistant" }),
     );
     await userEvent.click(
-      await screen.findByRole("button", { name: /annual leave.*2026/ }),
+      await screen.findByRole("button", { name: "annual leave" }),
     );
     expect(
       await screen.findByRole("button", { name: /Employee_Handbook.pdf/ }),
     ).toBeInTheDocument();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Delete conversation annual leave" }),
-    );
+    const deleteButton = sidebar.getByRole("button", {
+      name: "Delete conversation annual leave",
+    });
+    expect(deleteButton).toHaveTextContent(/^$/);
+    await userEvent.click(deleteButton);
     await userEvent.click(
       within(screen.getByRole("dialog")).getByRole("button", {
         name: "Confirm",
@@ -436,6 +447,62 @@ describe("Sprint 4 frontend workflows", () => {
       screen.queryByRole("button", { name: /Employee_Handbook.pdf/ }),
     ).not.toBeInTheDocument();
   });
+  it("toggles temporary search in the active conversation without losing its messages or draft", async () => {
+    await signIn();
+    await ask("annual leave");
+    await screen.findByRole("button", { name: /Employee_Handbook.pdf/ });
+    const savedConversation = await screen.findByRole("button", {
+      name: "annual leave",
+    });
+    const searchMode = screen.getByRole("button", { name: "Search mode" });
+    const log = within(screen.getByRole("log"));
+    const draft = screen.getByRole("textbox", {
+      name: "Ask a question about your documents",
+    });
+    await userEvent.type(draft, "remote work");
+    await userEvent.click(searchMode);
+    expect(savedConversation).toHaveAttribute("aria-current", "true");
+    expect(draft).toHaveValue("remote work");
+    expect(log.getByRole("button", { name: "Copy answer" })).toBeInTheDocument();
+    await userEvent.selectOptions(
+      screen.getByLabelText("Retrieval method"),
+      "keyword",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Send question" }));
+    await log.findByRole("button", { name: "Copy results" });
+    expect(api.search).toHaveBeenCalledWith(
+      "remote work",
+      expect.any(String),
+      { search_mode: "keyword" },
+    );
+    expect(api.createConversation).toHaveBeenCalledOnce();
+    expect(api.sendMessage).toHaveBeenCalledOnce();
+
+    await userEvent.click(searchMode);
+    expect(searchMode).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByLabelText("Retrieval method")).not.toBeInTheDocument();
+    await ask("vacation policy");
+    await waitFor(() =>
+      expect(log.getAllByRole("button", { name: "Copy answer" })).toHaveLength(2),
+    );
+    const copyButtons = log.getAllByRole("button", { name: /^Copy (answer|results)$/ });
+    expect(copyButtons.map((button) => button.textContent)).toEqual([
+      "Copy answer", "Copy results", "Copy answer",
+    ]);
+    expect(api.createConversation).toHaveBeenCalledOnce();
+    expect(api.sendMessage).toHaveBeenLastCalledWith(
+      vi.mocked(api.sendMessage).mock.calls[0][0],
+      "vacation policy",
+      expect.any(String),
+    );
+
+    await userEvent.click(savedConversation);
+    await waitFor(() =>
+      expect(log.getAllByRole("button", { name: "Copy answer" })).toHaveLength(2),
+    );
+    expect(log.queryByText("remote work")).not.toBeInTheDocument();
+    expect(log.queryByText("Search results")).not.toBeInTheDocument();
+  });
   it("marks revoked citations unavailable on restore without displaying cached source content", async () => {
     await signIn("User");
     await ask();
@@ -446,7 +513,7 @@ describe("Sprint 4 frontend workflows", () => {
       screen.getByRole("button", { name: "New conversation" }),
     );
     await userEvent.click(
-      await screen.findByRole("button", { name: /annual leave.*2026/ }),
+      await screen.findByRole("button", { name: "annual leave" }),
     );
     const source = await screen.findByRole("button", {
       name: /Unavailable source/,
@@ -461,8 +528,8 @@ describe("Sprint 4 frontend workflows", () => {
     "supports explicit unsaved %s search, scores, and citation preview focus",
     async (mode) => {
       await signIn();
-      await userEvent.click(screen.getByLabelText("Save conversation"));
-      await userEvent.selectOptions(screen.getByLabelText("Search mode"), mode);
+      await userEvent.click(screen.getByRole("button", { name: "Search mode" }));
+      await userEvent.selectOptions(screen.getByLabelText("Retrieval method"), mode);
       await ask();
       const source = await screen.findByRole("button", {
         name: /Employee_Handbook.pdf/,
@@ -472,6 +539,8 @@ describe("Sprint 4 frontend workflows", () => {
         expect.any(String),
         { search_mode: mode },
       );
+      expect(api.createConversation).not.toHaveBeenCalled();
+      expect(api.sendMessage).not.toHaveBeenCalled();
       expect(source).toHaveTextContent("Score 0.920");
       await userEvent.click(source);
       expect(
@@ -485,9 +554,9 @@ describe("Sprint 4 frontend workflows", () => {
   );
   it("preserves the original retrieval mode on unsaved retry and keeps 403 signed in", async () => {
     await signIn();
-    await userEvent.click(screen.getByLabelText("Save conversation"));
+    await userEvent.click(screen.getByRole("button", { name: "Search mode" }));
     await userEvent.selectOptions(
-      screen.getByLabelText("Search mode"),
+      screen.getByLabelText("Retrieval method"),
       "keyword",
     );
     vi.mocked(api.search).mockRejectedValueOnce(
@@ -496,9 +565,10 @@ describe("Sprint 4 frontend workflows", () => {
     await ask();
     expect(await screen.findByText("Permission required")).toBeInTheDocument();
     await userEvent.selectOptions(
-      screen.getByLabelText("Search mode"),
+      screen.getByLabelText("Retrieval method"),
       "semantic",
     );
+    await userEvent.click(screen.getByRole("button", { name: "Search mode" }));
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByRole("button", { name: /Employee_Handbook.pdf/ });
     expect(api.search).toHaveBeenLastCalledWith(
@@ -506,6 +576,7 @@ describe("Sprint 4 frontend workflows", () => {
       expect.any(String),
       { search_mode: "keyword" },
     );
+    expect(api.createConversation).not.toHaveBeenCalled();
   });
   it("explains unsupported persistence and uses live search without a mock fallback", async () => {
     await signIn();
@@ -522,7 +593,10 @@ describe("Sprint 4 frontend workflows", () => {
     expect(
       await screen.findByRole("button", { name: /Employee_Handbook.pdf/ }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText("Save conversation")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Search mode" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     expect(api.sendMessage).not.toHaveBeenCalled();
   });
   it("does not fall back to unsaved search on forbidden conversation creation", async () => {
@@ -533,7 +607,10 @@ describe("Sprint 4 frontend workflows", () => {
     await ask();
     expect(await screen.findByText("Forbidden")).toBeInTheDocument();
     expect(api.search).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("Save conversation")).toBeChecked();
+    expect(screen.getByRole("button", { name: "Search mode" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
   });
   it("requires reload after an ambiguous saved-message failure instead of duplicating a turn", async () => {
     await signIn();
@@ -611,10 +688,10 @@ describe("Sprint 4 frontend workflows", () => {
         }),
     );
     await userEvent.click(
-      screen.getByRole("button", { name: /annual leave.*2026/ }),
+      screen.getByRole("button", { name: "annual leave" }),
     );
     await userEvent.click(
-      screen.getByRole("button", { name: /remote work.*2026/ }),
+      screen.getByRole("button", { name: "remote work" }),
     );
     await screen.findByRole("button", { name: /Remote_Work_Policy.md/ });
     await act(async () => resolve(stale));
@@ -639,24 +716,12 @@ describe("Sprint 4 frontend workflows", () => {
       await screen.findByText("Employee_Handbook.pdf"),
     ).toBeInTheDocument();
   });
-  it("offers admin-only development diagnostics including stage scores and timings", async () => {
+  it("hides the scoring diagnostics panel from administrators", async () => {
     await signIn("Admin");
-    fireEvent.click(screen.getByText("Scoring diagnostics (development)"));
-    await userEvent.type(
-      screen.getByLabelText("Debug query"),
-      "leave strategy",
-    );
-    await userEvent.click(
-      screen.getByRole("button", { name: "Inspect scoring" }),
-    );
+    expect(screen.getByText("Levels 1–3 available")).toBeInTheDocument();
     expect(
-      await screen.findByRole("table", {
-        name: "Candidate scores and final ranking",
-      }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("18.00 ms")).toBeInTheDocument();
-    expect(
-      screen.getByText("Demo scores and timings are simulated."),
-    ).toBeInTheDocument();
+      screen.queryByText("Scoring diagnostics (development)"),
+    ).not.toBeInTheDocument();
+    expect(api.debugSearch).not.toHaveBeenCalled();
   });
 });
