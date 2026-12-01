@@ -47,6 +47,12 @@ describe("Sprint 4 mock contract", () => {
       const managerDocuments = await client.documents(manager.access_token);
 
       expect(
+        managerDocuments.items.every((item) =>
+          ["General", "Global"].includes(item.department_id),
+        ),
+      ).toBe(true);
+
+      expect(
         managerDocuments.items.map((item) => item.permission_level),
       ).toEqual([1, 1, 1, 2]);
 
@@ -67,6 +73,12 @@ describe("Sprint 4 mock contract", () => {
 
       // Standard Staff: General / Global, Level 1 only
       const staffDocuments = await client.documents(staff.access_token);
+
+      expect(
+        staffDocuments.items.every((item) =>
+          ["General", "Global"].includes(item.department_id),
+        ),
+      ).toBe(true);
 
       expect(
         staffDocuments.items.map((item) => item.permission_level),
@@ -149,6 +161,18 @@ describe("Sprint 4 mock contract", () => {
       status: "processing",
       creator: { user_id: staff.user.user_id },
     });
+
+    const catalog = await client.documents(staff.access_token);
+
+    expect(
+      catalog.items.find(
+        (item) => item.document_id === uploaded.document_id,
+      ),
+    ).toMatchObject({
+      department_id: "General",
+      permission_level: 1,
+    });
+
     await expect(
       client.upload(file, staff.access_token, 2, "General"),
     ).rejects.toMatchObject({ status: 403 });

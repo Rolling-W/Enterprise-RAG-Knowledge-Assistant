@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import { Icon } from "./Icon";
-import { fileSize, validateFile } from "../uploadPolicy";
+import { FILE_ACCEPT, fileSize, validateFile } from "../uploadPolicy";
 import type { PermissionLevel, UploadResponse } from "../api/contracts";
 
 interface FileUploadProps {
@@ -132,7 +132,7 @@ export function FileUpload({
           id={inputId}
           aria-label="Choose a document"
           type="file"
-          accept=".pdf,.md,.txt"
+          accept={FILE_ACCEPT}
           disabled={busy}
           onChange={(event) => {
             selectFile(event.target.files?.[0]);
@@ -147,7 +147,7 @@ export function FileUpload({
           <span>
             {file
               ? `${fileSize(file.size)} · Ready to upload`
-              : "PDF, Markdown, or TXT · Maximum 10 MB"}
+              : "PDF, Markdown, TXT, or DOCX · Maximum 10 MB"}
           </span>
         </div>
         {file ? (
@@ -233,14 +233,14 @@ export function FileUpload({
           Default: Level 1.{" "}
           {allowedLevels.length === 1
             ? "Your account can upload Level 1 documents only."
-            : "Levels 2 and 3 are visible to administrators only."}
+            : "Your account can upload Level 1, 2, and 3 documents."}
         </span>
       </div>
       <div className="upload-policy">
         <Icon name="shield" size={15} />
         <span>
-          Level 1 is available to all authenticated users. Access is verified by
-          the server.
+          Document access is determined by department visibility and
+          permission level. Access is verified by the server.
         </span>
       </div>
       {error && (

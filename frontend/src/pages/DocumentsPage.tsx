@@ -226,7 +226,12 @@ export function DocumentsPage() {
               }
             >
               <option value="">All permitted levels</option>
-              {(role === "admin" ? [1, 2, 3] : [1]).map((item) => (
+              {(role === "admin"
+                ? [1, 2, 3]
+                : role === "staff"
+                  ? [1, 2]
+                  : [1]
+              ).map((item) => (
                 <option key={item} value={item}>
                   Level {item}
                 </option>
@@ -320,6 +325,7 @@ export function DocumentsPage() {
             <thead>
               <tr>
                 <th scope="col">Document</th>
+                <th scope="col">Department</th>
                 <th scope="col">Creator</th>
                 <th scope="col">Access</th>
                 <th scope="col">Status</th>
@@ -339,6 +345,7 @@ export function DocumentsPage() {
                       {fileSize(document.size_bytes)}
                     </div>
                   </td>
+                  <td>{document.department_id}</td>
                   <td title={document.creator.user_id}>
                     {document.creator.display_name}
                   </td>

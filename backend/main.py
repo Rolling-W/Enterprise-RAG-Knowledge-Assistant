@@ -211,6 +211,7 @@ class DocumentSummary(BaseModel):
     title: str
     content_type: str
     size_bytes: int = Field(ge=0)
+    department_id: str
     permission_level: int = Field(ge=1, le=3)
     creator: DocumentCreator
     created_at: datetime
@@ -583,6 +584,7 @@ def document_to_summary(
         title=document.title,
         content_type=document.content_type,
         size_bytes=document.size_bytes,
+        department_id=document.department_id,
         permission_level=document.permission_level,
         creator=DocumentCreator(
             user_id=document.creator_id,
@@ -919,7 +921,7 @@ def delete_conversation_endpoint(
 )
 
 async def upload_document(
-    file: Annotated[UploadFile, File(description="PDF, Markdown, or plain text document")],
+    file: Annotated[UploadFile, File(description="PDF, Markdown, DOCX, or plain text document")],
     user: Annotated[AuthenticatedUser, Depends(require_upload_permission)],
     db: Annotated[Session, Depends(get_db)],
     department_id: Annotated[str, Form(min_length=1)],
@@ -929,12 +931,13 @@ async def upload_document(
         "application/pdf",
         "text/markdown",
         "text/plain",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     }
 
     if file.content_type not in supported_types:
         raise HTTPException(
             status_code=400,
-            detail="Only PDF, Markdown, and plain text files are supported",
+            detail="Only PDF, Markdown, DOCX, and plain text files are supported",
         )
 
     content = await file.read()
@@ -1002,6 +1005,11 @@ async def upload_document(
             department_id=department_id,
             permission_level=permission_level,
         )
+
+        if chunk_count == 0:
+            raise ValueError(
+                "Document contains no indexable content"
+            )
 
         indexing_completed = True
 

@@ -3,6 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from backend.ingestion.chunker import DocumentChunker
+from backend.ingestion.docx_parser import DOCXParser
 from backend.ingestion.markdown_parser import MarkdownParser
 from backend.ingestion.models import DocumentChunk
 from backend.ingestion.pdf_parser import UnstructuredPDFParser
@@ -26,6 +27,7 @@ def parse_uploaded_document(
         ".md": MarkdownParser,
         ".markdown": MarkdownParser,
         ".txt": TXTParser,
+        ".docx": DOCXParser,
     }
 
     if suffix not in parsers:

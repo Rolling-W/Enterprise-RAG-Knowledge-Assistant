@@ -47,6 +47,7 @@ function initialDocuments(): DocumentDetail[] {
           ? "text/markdown"
           : "text/plain",
     size_bytes: item.size_bytes,
+    department_id: item.department,
     permission_level: item.min_clearance as PermissionLevel,
     creator: { user_id: "demo-seed", display_name: "Demo administrator" },
     created_at: item.uploaded_at,
@@ -379,6 +380,7 @@ export function createMockTransport(options: MockOptions = {}) {
         title: file.name,
         content_type: fileContentType(file)!,
         size_bytes: file.size,
+        department_id: departmentId,
         permission_level: level as PermissionLevel,
         creator: {
           user_id: user.user_id,
@@ -391,7 +393,10 @@ export function createMockTransport(options: MockOptions = {}) {
         preview:
           fileContentType(file) === "application/pdf"
             ? "A text preview is not available for this demo PDF."
-            : (await readText()).slice(0, 16000),
+            : fileContentType(file) ===
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              ? "A text preview is not available for this demo DOCX."
+              : (await readText()).slice(0, 16000),
       };
 
       documentDepartments.set(document.document_id, departmentId);
