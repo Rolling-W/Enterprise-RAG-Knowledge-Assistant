@@ -536,3 +536,111 @@ When extending the benchmark:
 - Consider exporting stable content fingerprints in future benchmark versions to support exact cross-run chunk comparisons.
 
 The benchmark should remain an evaluation framework rather than an alternative production retrieval implementation.
+
+## 16. Conversation Relevance Filtering
+
+### 16.1 Filtering Policy
+
+Conversation answer generation applies a relevance filter after authorized hybrid retrieval and cross-encoder reranking.
+
+The current configuration is:
+
+| Parameter | Value |
+|---|---|
+| Reranker | `cross-encoder/ms-marco-MiniLM-L-6-v2` |
+| Maximum retrieved context chunks | 5 |
+| Minimum relevance score | -5.0 |
+| Threshold comparison | Inclusive |
+| Non-finite scores | Excluded |
+| Minimum retained context chunks | 0 |
+| Filtering scope | Conversation answer generation only |
+
+Only results with finite scores greater than or equal to -5.0 are retained.
+
+The filter preserves retrieval ordering and constructs both LLM context and citations from the same retained results.
+
+If no results qualify, the application skips LLM generation and persists an insufficient-evidence assistant message with an empty citation list.
+
+Search-only retrieval, debug retrieval, document authorization, and the four benchmark retrieval strategies remain unchanged.
+
+### 16.2 Threshold Calibration
+
+Run the threshold analysis from the repository root:
+
+```bash
+python -m scripts.evaluation.analyze_relevance_threshold
+```
+
+The analysis evaluates candidate thresholds against the original 30-question benchmark using hybrid retrieval with cross-encoder reranking and a maximum of five retrieved chunks per question.
+
+The reported metrics include chunk recall, reciprocal rank, evidence coverage, complete evidence coverage, retained context size, labeled precision, and queries returning no results.
+
+### 16.3 Supplemental Validation
+
+Run the supplemental validation:
+
+```bash
+python -m scripts.evaluation.validate_relevance_threshold
+```
+
+This validation evaluates 10 additional answerable questions and 15 provisional no-answer candidates using the same isolated document collection.
+
+Both scripts use the existing authorized retrieval pipeline and isolated evaluation environment. They do not modify the production document collection or overwrite the official benchmark JSON artifacts.
+
+### 16.4 Final Threshold Validation Results
+
+| Metric | Result at threshold -5.0 |
+|---|---:|
+| Original benchmark questions | 30 |
+| Supplemental answerable questions | 10 |
+| Original benchmark evidence recall | 100% |
+| Supplemental evidence coverage | 100% |
+| Answerable questions with evidence loss | 0/40 |
+| Original benchmark context reduction | 27.33% |
+| Supplemental context reduction | 22.00% |
+| Combined retained chunks | 148/200 |
+| Combined context reduction | 26.00% |
+| Average retained chunks per answerable question | 3.70 |
+| No-answer candidates returning no context | 8/15 |
+
+The selected threshold achieved the largest context reduction among the tested calibration thresholds that preserved all labeled relevant chunks and evidence without producing empty results for answerable benchmark questions.
+
+### 16.5 Regression Tests
+
+Run the dedicated conversation relevance tests:
+
+```bash
+python -m unittest discover -s backend/tests -p "test_conversation_relevance.py" -v
+```
+
+The six dedicated tests cover threshold boundaries, non-finite scores, context and citation consistency, insufficient-evidence handling, persistence, and preservation of search-only behavior.
+
+The retrieval adapter regression suite additionally verifies preservation of ranked retrieval scores.
+
+The final enhancement validation completed:
+
+| Test suite | Result |
+|---|---:|
+| Backend | 61/61 passed |
+| Evaluation | 27/27 passed |
+| Unified Python regression | 88/88 passed |
+| Frontend | 67/67 passed |
+| Total automated tests | 155/155 passed |
+| Metadata security subcases | 74/74 passed |
+
+The metadata security subcases are included within the backend tests and are not counted as additional standalone tests.
+
+### 16.6 Interpretation and Maintenance
+
+- The threshold is calibrated for the current cross-encoder model and its raw output scores. These scores are not calibrated relevance probabilities.
+- Negative scores do not necessarily indicate irrelevant evidence.
+- Evidence retention is an observed result within the evaluated dataset, not a general guarantee.
+- Unlabeled chunks are not necessarily irrelevant.
+- Context reduction measures chunk counts rather than token usage, generation latency, or API cost.
+- The supplemental questions are not a strictly independent held-out dataset.
+- No-answer candidate rejection measures empty retained context, not comprehensive answerability classification.
+- Review of retrieved excerpts does not establish the absence of an answer throughout the entire document collection.
+- The insufficient-evidence fallback is currently written in English.
+- Recalibrate the threshold when changing the reranker, score activation, chunking strategy, retrieval configuration, or document distribution.
+
+See the conversation relevance filtering addendum in `BENCHMARK_REPORT.md` for the detailed experimental findings.

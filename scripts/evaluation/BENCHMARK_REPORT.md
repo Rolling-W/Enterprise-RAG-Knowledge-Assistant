@@ -954,3 +954,183 @@ The original baseline is retained to preserve the experimental history and suppo
 The post-security-fix benchmark represents the final evaluated retrieval implementation for Sprint 5.
 
 Temporary smoke benchmark outputs and subsequent local benchmark runs are excluded from version control by default.
+
+## Appendix C — Conversation Relevance Filtering Evaluation
+
+**Validation date:** 2026-12-04
+
+### C.1 Motivation and Implementation
+
+The original conversation retrieval pipeline returned up to five reranked chunks, even when some results received substantially lower relevance scores than others.
+
+This behavior could introduce unnecessary context into LLM prompts and display weakly relevant excerpts as citations.
+
+A conversation-specific relevance filter was introduced after authorized hybrid retrieval and cross-encoder reranking.
+
+The implementation retains only finite scores greater than or equal to -5.0, preserves the original ranking order, and constructs LLM context and citations from the same retained results.
+
+When no results qualify, the application skips LLM generation and persists an insufficient-evidence assistant message without citations.
+
+The enhancement does not modify search-only retrieval, debug retrieval, the underlying retrieval strategies, or authorization rules.
+
+### C.2 Experimental Methodology
+
+Threshold calibration used the existing isolated evaluation environment, containing eight documents and 146 indexed chunks.
+
+The original benchmark contains 30 questions and 40 evidence annotations. Hybrid retrieval with cross-encoder reranking was executed with a maximum of five retrieved chunks per question.
+
+The unfiltered baseline contained 150 retrieved chunks, including 34 question-level labeled relevant chunk occurrences and 116 unlabeled occurrences.
+
+Candidate thresholds were evaluated by filtering the ranked results and recalculating retrieval quality and context retention metrics.
+
+Supplemental validation used the same document collection with 10 additional answerable questions and 15 provisional no-answer candidates.
+
+The supplemental answerable queries were checked for exact textual overlap with the original benchmark. No exact overlap was reported, although semantic overlap and shared source evidence remain possible.
+
+### C.3 Cross-Encoder Score Distribution
+
+| Retrieved chunk classification | Count | Minimum | Mean | Maximum |
+|---|---:|---:|---:|---:|
+| Labeled relevant | 34 | -4.6325 | 4.7759 | 9.7528 |
+| Unlabeled | 116 | -10.7762 | -3.0880 | 6.4396 |
+
+The score distributions overlap. Some necessary evidence receives negative scores, while some unlabeled chunks receive positive scores.
+
+Consequently, a zero-score threshold or an assumption that all negative scores indicate irrelevance would remove necessary evidence.
+
+The scores are raw outputs from `cross-encoder/ms-marco-MiniLM-L-6-v2`, not calibrated relevance probabilities.
+
+### C.4 Threshold Calibration Results
+
+| Threshold | Recall@5 | MRR@5 | Evidence Recall@5 | Complete Evidence Rate@5 | Average retained | Context reduction |
+|---|---:|---:|---:|---:|---:|---:|
+| Unfiltered | 1.0000 | 0.9111 | 1.0000 | 1.0000 | 5.00 | 0.00% |
+| -10.0 | 1.0000 | 0.9111 | 1.0000 | 1.0000 | 4.83 | 3.33% |
+| -8.0 | 1.0000 | 0.9111 | 1.0000 | 1.0000 | 4.43 | 11.33% |
+| -6.0 | 1.0000 | 0.9111 | 1.0000 | 1.0000 | 3.87 | 22.67% |
+| **-5.0** | **1.0000** | **0.9111** | **1.0000** | **1.0000** | **3.63** | **27.33%** |
+| -4.0 | 0.9667 | 0.9028 | 0.9667 | 0.9667 | 3.33 | 33.33% |
+| 0.0 | 0.9333 | 0.8944 | 0.9333 | 0.9333 | 2.13 | 57.33% |
+
+At the selected threshold, all 34 labeled relevant chunk occurrences were retained.
+
+The number of retrieved chunks decreased from 150 to 109. Labeled precision increased from 0.2267 to 0.3119.
+
+Because the ground truth does not exhaustively label all relevant chunks, this labeled precision measurement must not be interpreted as true retrieval precision.
+
+### C.5 Supplemental Answerable Question Results
+
+| Threshold | Evidence coverage | Complete evidence rate | Average retained | Empty results |
+|---|---:|---:|---:|---:|
+| Unfiltered | 1.0000 | 1.0000 | 5.00 | 0 |
+| -8.0 | 1.0000 | 1.0000 | 5.00 | 0 |
+| -6.0 | 1.0000 | 1.0000 | 4.20 | 0 |
+| **-5.0** | **1.0000** | **1.0000** | **3.90** | **0** |
+| -4.0 | 1.0000 | 1.0000 | 3.10 | 0 |
+| 0.0 | 1.0000 | 1.0000 | 1.70 | 0 |
+
+At -5.0, the supplemental answerable queries retained 39 of 50 retrieved chunks without observed evidence loss.
+
+### C.6 No-answer Candidate Validation
+
+| Threshold | Candidates returning no context | Rejection rate |
+|---|---:|---:|
+| Unfiltered | 0/15 | 0.00% |
+| -8.0 | 7/15 | 46.67% |
+| -6.0 | 8/15 | 53.33% |
+| **-5.0** | **8/15** | **53.33%** |
+| -4.0 | 8/15 | 53.33% |
+| 0.0 | 11/15 | 73.33% |
+
+At the selected threshold, all five out-of-domain candidates and three of five enterprise-related candidates in the second candidate group returned no retained context.
+
+Seven candidates retained context, including questions about childcare reimbursement, relocation allowances, private jet travel, smartphone purchasing limits, password change frequency, international airfare, and executive laundry reimbursement.
+
+Review of their retrieved excerpts showed that topical relevance does not necessarily establish sufficient evidence for the requested answer.
+
+The existing grounded generation instructions therefore remain necessary when retrieved context is related to a question but does not contain the requested information.
+
+These rejection rates are provisional because corpus-wide unanswerability was not independently established for every candidate.
+
+### C.7 Threshold Selection
+
+The selected threshold is -5.0, inclusive.
+
+It provides the largest observed context reduction among the tested calibration thresholds that preserve all labeled relevant chunks and evidence without empty answerable-query results.
+
+A threshold of -4.0 removes necessary evidence for C01, whose relevant chunk received a score of -4.6325.
+
+A threshold of 0.0 additionally removes necessary evidence for C02.
+
+The combined answerable-query results are:
+
+| Dataset | Questions | Before filtering | After filtering | Reduction |
+|---|---:|---:|---:|---:|
+| Original benchmark | 30 | 150 | 109 | 27.33% |
+| Supplemental answerable queries | 10 | 50 | 39 | 22.00% |
+| **Combined** | **40** | **200** | **148** | **26.00%** |
+
+All evaluated answerable questions retained complete labeled evidence at the selected threshold.
+
+The average retained context size decreased from 5.00 to 3.70 chunks per question.
+
+### C.8 Implementation Validation
+
+The enhancement passed six dedicated conversation relevance tests and one additional retrieval adapter score-preservation test.
+
+The complete final regression results were:
+
+| Test suite | Result |
+|---|---:|
+| Backend | 61/61 passed |
+| Evaluation | 27/27 passed |
+| Unified Python regression | 88/88 passed |
+| Frontend | 67/67 passed |
+| Total automated tests | 155/155 passed |
+| Metadata security subcases | 74/74 passed |
+| Frontend production build | Passed |
+
+The metadata security subcases are included within the backend tests.
+
+Local manual UI acceptance additionally confirmed correct answer generation, citation filtering, source drawer access, insufficient-evidence presentation, empty citation handling, and conversation persistence.
+
+For an international travel reimbursement question, the application correctly returned accommodation, meal, and ground transportation limits of $260 per night, $95 per day, and $70 per day, respectively.
+
+Four citations were displayed with scores of 5.682, -2.857, -3.151, and -3.938. All satisfied the configured threshold.
+
+For an out-of-domain question about Jupiter's orbital period, the application displayed the insufficient-evidence message without citations.
+
+The dedicated automated tests independently verified that LLM generation is skipped when no context qualifies.
+
+### C.9 Limitations
+
+The observed evidence retention applies to the evaluated questions and document collection. It does not establish universal evidence preservation.
+
+The supplemental answerable queries are not a strictly independent held-out dataset.
+
+The selected threshold is model-specific and should be recalibrated following changes to retrieval configuration, chunking, model outputs, or document distribution.
+
+The no-answer candidate experiment measures context rejection rather than complete answerability classification or generated-answer correctness.
+
+The measured 26.00% reduction represents context chunk counts, not token consumption, generation latency, or API cost savings.
+
+The fallback insufficient-evidence message is currently English-only.
+
+The two official retrieval benchmark artifacts remain unchanged. This appendix reports a separate conversation-context filtering experiment and does not replace the original retrieval benchmark or its post-security-fix validation.
+
+### C.10 Reproduction
+
+From the repository root:
+
+```bash
+python -m scripts.evaluation.analyze_relevance_threshold
+python -m scripts.evaluation.validate_relevance_threshold
+```
+
+Dedicated regression tests:
+
+```bash
+python -m unittest discover -s backend/tests -p "test_conversation_relevance.py" -v
+```
+
+Both threshold evaluation scripts were successfully repeated after implementation and final regression testing. The final observed results reproduced the calibration and supplemental validation findings reported above.

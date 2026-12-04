@@ -343,3 +343,41 @@ results and limitations.
 The completed tests provide evidence of backend authorization correctness
 within the tested scope. They do not constitute a production security
 certification or a complete full-stack integration sign-off.
+
+## Conversation relevance filtering — Sprint 5 enhancement
+
+Conversation answer generation applies a relevance filter after the existing authorized hybrid retrieval and cross-encoder reranking pipeline.
+
+The processing order is:
+
+1. Authenticate the current user and verify conversation ownership.
+2. Apply authoritative document authorization and lifecycle restrictions.
+3. Retrieve candidates using access-control and cross-store metadata consistency filters.
+4. Validate candidate authorization metadata and perform hybrid ranking and reranking.
+5. Retain only results with finite relevance scores greater than or equal to -5.0.
+6. Construct LLM context and citations from the same retained results.
+7. Generate and persist the assistant response, or persist an insufficient-evidence response without invoking the LLM when no results qualify.
+
+Relevance filtering is a content-selection mechanism, not an authorization mechanism.
+
+It can remove previously authorized results but cannot grant access to additional documents, bypass permission checks, or expand department visibility.
+
+The enhancement does not modify document authorization rules, search-only retrieval, debug retrieval, direct citation authorization, or historical citation availability checks.
+
+Historical assistant answers remain subject to the existing retention behavior and are not retroactively filtered or redacted.
+
+### Post-enhancement security validation
+
+The final regression completed 61 backend tests and 27 evaluation tests, with all 88 Python tests passing in a unified execution.
+
+All 17 RBAC security tests, including 74 metadata fault injection subcases, and all six document lifecycle tests continued to pass.
+
+Six dedicated conversation relevance tests additionally verified filtering behavior, context and citation consistency, insufficient-evidence handling, and preservation of search-only retrieval.
+
+The frontend regression also passed all 67 tests, resulting in 155 successful automated tests across the backend, evaluation, and frontend suites.
+
+These results provide additional evidence that conversation relevance filtering preserves the existing authorization behavior within the tested scope.
+
+The existing production identity, concurrency, recovery, audit, and deployment limitations remain applicable.
+
+For threshold calibration, supplemental validation, and model-specific limitations, see `scripts/evaluation/BENCHMARK_REPORT.md`, Appendix C.

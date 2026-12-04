@@ -281,6 +281,47 @@ class RetrievalAdapterTests(unittest.TestCase):
                         <= expected_ids
                     )
 
+    def test_adapter_preserves_ranked_scores(self):
+        expected = rag_service.search(
+            self.environment.store,
+            **self.search_kwargs(),
+        )
+
+        result = self.adapter.retrieve(
+            self.query,
+            "hybrid_reranked",
+        )
+
+        self.assertTrue(result.ranked_chunk_ids)
+
+        self.assertEqual(
+            result.ranked_chunk_ids,
+            self.chunk_ids(expected),
+        )
+
+        self.assertEqual(
+            len(result.ranked_scores),
+            len(result.ranked_chunk_ids),
+        )
+
+        for actual_score, point in zip(
+            result.ranked_scores,
+            expected,
+        ):
+            self.assertAlmostEqual(
+                actual_score,
+                float(point.score),
+                places=5,
+            )
+
+        self.assertEqual(
+            result.ranked_scores,
+            sorted(
+                result.ranked_scores,
+                reverse=True,
+            ),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 from uuid import NAMESPACE_URL, uuid4, uuid5
 import logging
+from math import isfinite
 
 import jwt
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, status, BackgroundTasks
@@ -58,6 +59,19 @@ except ImportError:
 
 
 logger = logging.getLogger(__name__)
+
+# Conversation-only relevance filtering.
+# Calibrated for cross-encoder/ms-marco-MiniLM-L-6-v2
+# using the Sprint 5 retrieval evaluation dataset.
+# Scores are raw model outputs, not probabilities.
+CONVERSATION_MIN_RELEVANCE_SCORE = -5.0
+
+INSUFFICIENT_EVIDENCE_MESSAGE = (
+    "I couldn't find sufficiently relevant information "
+    "in the documents you have access to. "
+    "Please try rephrasing your question or providing "
+    "more specific details."
+)
 
 class ErrorResponse(BaseModel):
     detail: str
@@ -501,11 +515,18 @@ def _generate_conversation_answer(
         db=db,
     )
 
-    # Step 4: Build context from authorized search results.
+    # Step 4: Filter authorized results and build grounded context.
+    relevant_results = [
+        result
+        for result in search_response.results
+        if isfinite(result.score)
+        and result.score >= CONVERSATION_MIN_RELEVANCE_SCORE
+    ]
+
     context_parts = []
     citations = []
 
-    for index, result in enumerate(search_response.results, start=1):
+    for index, result in enumerate(relevant_results, start=1):
         context_parts.append(
             f"[Source {index}]\n"
             f"Document: {result.title}\n"
@@ -527,18 +548,22 @@ def _generate_conversation_answer(
 
     context = "\n\n---\n\n".join(context_parts)
 
-    # Step 5: Generate a grounded answer.
-    try:
-        answer = generate_answer(
-            question=question,
-            context=context,
-        )
-    except Exception as exc:
-        logger.exception("Answer generation failed")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Answer generation service is unavailable",
-        ) from exc
+    # Step 5: Generate a grounded answer only when
+    # sufficiently relevant context is available.
+    if not relevant_results:
+        answer = INSUFFICIENT_EVIDENCE_MESSAGE
+    else:
+        try:
+            answer = generate_answer(
+                question=question,
+                context=context,
+            )
+        except Exception as exc:
+            logger.exception("Answer generation failed")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Answer generation service is unavailable",
+            ) from exc
 
     # Step 6: Persist the assistant message and retrieved sources.
     message = add_assistant_message(

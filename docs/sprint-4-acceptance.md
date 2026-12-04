@@ -237,3 +237,80 @@ live external LLM integration correctness.
 The original Sprint 4 integration acceptance result remains a historical
 record. Final full-stack release sign-off remains subject to the team's
 integrated build verification and acceptance process.
+
+## Sprint 5 conversation relevance enhancement — 2026-12-04
+
+### Enhancement scope
+
+Following the completed Sprint 5 backend validation, an additional conversation relevance filtering enhancement was implemented.
+
+The enhancement applies an inclusive minimum cross-encoder relevance score of -5.0 after authorized hybrid retrieval and reranking.
+
+Only finite qualifying results are used to construct LLM context and citations.
+
+When no results qualify, the application persists an insufficient-evidence assistant message without citations and skips LLM generation.
+
+The existing search-only behavior, retrieval strategies, API contracts, document authorization rules, and frontend implementation remain unchanged by this enhancement.
+
+### Automated acceptance results
+
+| Validation | Result |
+|---|---:|
+| Backend regression | 61/61 passed |
+| Evaluation regression | 27/27 passed |
+| Unified Python regression | 88/88 passed |
+| Frontend regression | 67/67 passed |
+| Total automated tests | 155/155 passed |
+| Metadata security subcases | 74/74 passed |
+| Frontend production build | Passed |
+
+The 74 metadata security subcases are included within the backend test count.
+
+### Local manual UI acceptance
+
+| Acceptance criterion | Result |
+|---|---|
+| Correct answer to an answerable policy question | Passed |
+| Citation scores satisfy the configured threshold | Passed |
+| Retained source excerpts can be opened | Passed |
+| Insufficient-evidence message for an out-of-domain question | Passed |
+| Empty citations are presented without UI errors | Passed |
+| Conversation content and citations persist after reload | Passed |
+
+The international travel reimbursement question returned the correct policy limits and displayed four qualifying citations.
+
+The out-of-domain Jupiter orbital period question returned the insufficient-evidence message without citations.
+
+### Evaluation evidence
+
+Threshold calibration and supplemental validation were repeated following implementation and regression testing.
+
+At the selected threshold, all 40 evaluated answerable questions retained complete labeled evidence.
+
+The combined context size decreased from 200 to 148 retrieved chunks, representing a 26.00% reduction in chunk count.
+
+Eight of 15 provisional no-answer candidates returned no retained context.
+
+These results are specific to the evaluated dataset and current reranker. They do not establish universal evidence preservation or comprehensive answerability detection.
+
+### Evidence references
+
+| Evidence | Location |
+|---|---|
+| Conversation filtering implementation | `backend/main.py` |
+| Dedicated relevance tests | `backend/tests/test_conversation_relevance.py` |
+| Threshold calibration | `scripts/evaluation/analyze_relevance_threshold.py` |
+| Supplemental validation | `scripts/evaluation/validate_relevance_threshold.py` |
+| Ranked score preservation tests | `scripts/evaluation/test_retrieval_adapter.py` |
+| Evaluation methodology and findings | `scripts/evaluation/BENCHMARK_REPORT.md`, Appendix C |
+| Authorization implications | `docs/rbac-security.md` |
+
+### Enhancement acceptance result
+
+**Conversation relevance enhancement: PASSED within the tested scope.**
+
+Automated regression, threshold evaluation, and local manual UI acceptance have been completed.
+
+This record supplements the previous Sprint 5 backend validation and does not replace the original Sprint 4 integration acceptance record.
+
+Final team-level full-stack release sign-off and production deployment acceptance remain separate activities.

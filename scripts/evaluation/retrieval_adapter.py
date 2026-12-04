@@ -8,6 +8,7 @@ retrieval logic. No public API behavior is modified.
 from dataclasses import dataclass
 from time import perf_counter
 from typing import Literal
+from math import isfinite
 
 from backend.rag_service import search
 from backend.services.document_service import (
@@ -72,6 +73,7 @@ class RetrievalResult:
     strategy: str
     query: str
     ranked_chunk_ids: list[str]
+    ranked_scores: list[float]
     authorization_latency_ms: float
     retrieval_latency_ms: float
     authorized_document_count: int
@@ -184,6 +186,7 @@ class RetrievalAdapter:
 
         # 3. Validate the returned retrieval results.
         ranked_chunk_ids = []
+        ranked_scores = []
         allowed_ids = set(authorized_documents)
 
         for point in points:
@@ -206,7 +209,15 @@ class RetrievalAdapter:
                     "Missing or invalid chunk identifier"
                 )
 
+            score = float(point.score)
+
+            if not isfinite(score):
+                raise RuntimeError(
+                    "Retrieval returned a non-finite score"
+                )
+
             ranked_chunk_ids.append(chunk_id)
+            ranked_scores.append(score)
 
         if len(ranked_chunk_ids) > self.top_k:
             raise RuntimeError(
@@ -224,6 +235,7 @@ class RetrievalAdapter:
             strategy=strategy,
             query=query,
             ranked_chunk_ids=ranked_chunk_ids,
+            ranked_scores=ranked_scores,
             authorization_latency_ms=(
                 authorization_latency_ms
             ),
