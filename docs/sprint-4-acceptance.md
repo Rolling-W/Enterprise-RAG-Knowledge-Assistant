@@ -102,3 +102,138 @@ tests. Record new results against the exact commit and service setup when run.
    automated test names or request/response evidence and record failures.
 4. Close acceptance only when all release gates pass, including all three
    retrieval modes and citation restore/access-drift checks.
+
+---
+
+## Sprint 5 backend validation update — 2026-12-04
+
+### Validation scope and environment
+
+This update records the backend validation completed during Sprint 5.
+
+It supplements the historical Sprint 4 integration execution record above
+and does not replace the original acceptance result against merged
+`main` (`92bfc08`).
+
+The validation was performed against the Sprint 5 development working tree
+on branch `s5-final`, before the final delivery commit.
+
+The automated tests used Python 3.11, isolated in-memory SQLite and Qdrant
+environments, FastAPI TestClient, and controlled failure injection.
+
+LLM context authorization was verified using a controlled generation
+substitute rather than live external LLM requests.
+
+### Implementation updates
+
+The current backend includes:
+
+- Explicit document department assignment during upload.
+- Server-side upload department validation and role restrictions.
+- Independent document clearance and department visibility enforcement.
+- Authoritative relational document authorization metadata mapping.
+- Qdrant metadata consistency filters and strict payload validation.
+- Protected citation preview and conversational retrieval.
+- Document permission update rollback and fail-closed failure handling.
+- Reindex and deletion failure recovery with retry support.
+
+The user-side clearance field remains named `clearance` in the existing
+implementation.
+
+### Backend acceptance evidence
+
+The following table summarizes evidence relevant to the original Sprint 4
+acceptance cases.
+
+Coverage refers to the tested backend behavior. It does not imply that
+every action, DTO field, frontend interaction, or release gate in the
+original acceptance case has been exhaustively re-executed.
+
+| Acceptance cases | Sprint 5 backend evidence | Coverage |
+| --- | --- | --- |
+| RBAC-01 | Missing, malformed, and expired token rejection | Tested |
+| RBAC-02–05 | Upload permission boundaries, department assignment, and metadata validation | Relevant behavior tested |
+| RBAC-06 | Upload and management operation restrictions | Tested |
+| RBAC-07–08 | Role and department visibility across keyword, semantic, and hybrid retrieval | Tested |
+| RBAC-09 | Department filter authorization boundaries | Relevant behavior tested |
+| RBAC-10 | Authorized listing, direct detail, retrieval, debug, and citation access | Relevant behavior tested |
+| DOC-01–02 | Authorized document listing and detail visibility | Relevant behavior tested |
+| DOC-03 | Permission propagation, rollback, and failed rollback isolation | Tested |
+| DOC-04 | Reindex metadata preservation, failure, and retry | Tested |
+| DOC-05 | Partial vector deletion failure and retry | Tested |
+| SCORE-01–02 | Debug retrieval regression and candidate authorization | Relevant behavior tested |
+| CHAT-01–02 | Conversation persistence and citation restoration | Relevant behavior tested |
+| CHAT-03 | Conversation ownership and cross-user access restrictions | Tested |
+| CHAT-04 | Citation availability after permission changes | Tested |
+| INT-01 | Backend API workflows validated; frontend integration sign-off not established by this update | Full-stack verification pending |
+
+### Automated regression results
+
+| Test suite | Result |
+| --- | --- |
+| Existing backend regression tests | 32/32 passed |
+| RBAC security tests | 17/17 passed |
+| Document lifecycle tests | 6/6 passed |
+| Evaluation metric unit tests | 18/18 passed |
+| Retrieval adapter regression tests | 8/8 passed |
+| **Unified regression suite** | **81/81 passed** |
+
+The RBAC security suite additionally covered 74 metadata fault injection
+subcases across production retrieval, debug retrieval, citation preview,
+and LLM context construction.
+
+All 74 subcases passed and are included within the 17 RBAC security tests.
+
+The document lifecycle suite passed all six permission update, rollback,
+reindex, and deletion scenarios.
+
+### Retrieval benchmark re-validation
+
+Following security hardening, the full retrieval benchmark was repeated
+using the same dataset and evaluation configuration.
+
+| Metric | Final hybrid reranked result |
+| --- | ---: |
+| Recall@5 | 1.0000 |
+| MRR@10 | 0.9111 |
+| Evidence Recall@5 | 1.0000 |
+| Complete Evidence Rate@5 | 1.0000 |
+| Mean Retrieval Latency | 94.558 ms |
+| P95 Retrieval Latency | 104.571 ms |
+
+Independent verification covered 1,200 measured retrieval samples across
+the baseline and final benchmark reports.
+
+All five retrieval quality metrics remained unchanged across all 120
+question-strategy combinations.
+
+No retrieval quality regression was observed within the evaluated dataset.
+
+### Evidence references
+
+| Evidence | Location |
+| --- | --- |
+| Backend regression tests | `backend/tests/` |
+| RBAC security tests | `backend/tests/test_rbac_security.py` |
+| Document lifecycle tests | `backend/tests/test_document_lifecycle.py` |
+| Evaluation regression tests | `scripts/evaluation/test_metrics.py` and `scripts/evaluation/test_retrieval_adapter.py` |
+| Authorization architecture | [rbac-security.md](./rbac-security.md) |
+| Evaluation documentation | [Evaluation README](../scripts/evaluation/README.md) |
+| Benchmark report | [Benchmark Report](../scripts/evaluation/BENCHMARK_REPORT.md) |
+| Baseline benchmark JSON | `scripts/evaluation/results/benchmark_20261204T000215873424Z.json` |
+| Final benchmark JSON | `scripts/evaluation/results/benchmark_20261204T115547500876Z.json` |
+
+### Sprint 5 backend validation result
+
+**Backend regression validation: PASSED within the tested scope.**
+
+The completed regression and benchmark results support the delivery of the
+Sprint 5 backend implementation.
+
+This update does not establish complete full-stack acceptance, production
+database concurrency guarantees, production authentication security, or
+live external LLM integration correctness.
+
+The original Sprint 4 integration acceptance result remains a historical
+record. Final full-stack release sign-off remains subject to the team's
+integrated build verification and acceptance process.

@@ -33,6 +33,7 @@ from backend.services.document_service import (
     create_document,
     update_document_status,
     list_searchable_document_ids,
+    list_searchable_documents,
     list_documents,
 )
 from backend.services.document_permission_service import (
@@ -1264,6 +1265,8 @@ def get_document_chunk_preview(
             create_client(),
             document_id=document_id,
             chunk_id=chunk_id,
+            department_id=document.department_id,
+            permission_level=document.permission_level,
         )
     except Exception as exc:
         logger.exception("Citation preview retrieval failed")
@@ -1471,7 +1474,7 @@ def search(
 
     try:
         # Step 1: PostgreSQL determines which documents are searchable.
-        allowed_document_ids = list_searchable_document_ids(
+        authorized_documents = list_searchable_documents(
             db,
             clearance_level=user.clearance,
             department_id=user.department,
@@ -1480,7 +1483,7 @@ def search(
         )
 
         # Step 2: Search Qdrant only within the authorized documents.
-        if allowed_document_ids:
+        if authorized_documents:
             points = retrieve(
                 create_client(),
                 query=payload.query,
@@ -1490,7 +1493,7 @@ def search(
                 department_id=user.department,
                 is_executive=user.role == "admin",
                 department_filter=department_filter,
-                allowed_document_ids=allowed_document_ids,
+                authorized_documents=authorized_documents,
             )
         else:
             points = []
@@ -1556,7 +1559,7 @@ def search_debug_endpoint(
         # PostgreSQL determines which documents are searchable.
         auth_started = perf_counter()
 
-        allowed_document_ids = list_searchable_document_ids(
+        authorized_documents = list_searchable_documents(
             db,
             clearance_level=user.clearance,
             department_id=user.department,
@@ -1569,7 +1572,7 @@ def search_debug_endpoint(
         ) * 1000
 
         # Qdrant searches only the authorized document IDs.
-        if allowed_document_ids:
+        if authorized_documents:
             client = create_client()
             try:
                 candidates, stages, timings = retrieve_debug(
@@ -1582,7 +1585,7 @@ def search_debug_endpoint(
                     department_id=user.department,
                     is_executive=user.role == "admin",
                     department_filter=department_filter,
-                    allowed_document_ids=allowed_document_ids,
+                    authorized_documents=authorized_documents,
                 )
             finally:
                 client.close()

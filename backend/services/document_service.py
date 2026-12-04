@@ -196,26 +196,38 @@ def finish_document_permission_update(
         raise
 
 
-def list_searchable_document_ids(
+def list_searchable_documents(
     db: Session,
     *,
     clearance_level: int,
     department_id: str,
     is_admin: bool = False,
     department_filter: str | None = None,
-) -> list[str]:
-    """Return document IDs that are indexed and visible to the user."""
+) -> dict[str, tuple[str, int]]:
+    """
+    Return authorized document access metadata.
+
+    Mapping:
+        document_id -> (department_id, permission_level)
+
+    Only indexed documents with valid access metadata
+    and no pending permission update are searchable.
+    """
 
     if clearance_level not in (1, 2, 3):
         raise ValueError("Invalid clearance level")
 
-    query = select(Document.document_id).where(
+    query = select(
+        Document.document_id,
+        Document.department_id,
+        Document.permission_level,
+    ).where(
         Document.status == "indexed",
+        Document.permission_update_target.is_(None),
+        Document.permission_level >= 1,
         Document.permission_level <= clearance_level,
     )
 
-    # Non-admin users can only access their own department
-    # or documents shared with Global.
     if not is_admin:
         query = query.where(
             or_(
@@ -224,13 +236,53 @@ def list_searchable_document_ids(
             )
         )
 
-    # An explicit department filter can only narrow the result.
     if department_filter:
         query = query.where(
             Document.department_id == department_filter
         )
 
-    return list(db.scalars(query).all())
+    authorized_documents = {}
+
+    for doc_id, doc_department, doc_permission in (
+        db.execute(query).all()
+    ):
+        if (
+            not isinstance(doc_id, str)
+            or not doc_id.strip()
+            or not isinstance(doc_department, str)
+            or not doc_department.strip()
+            or type(doc_permission) is not int
+            or doc_permission not in (1, 2, 3)
+        ):
+            continue
+
+        authorized_documents[doc_id] = (
+            doc_department,
+            doc_permission,
+        )
+
+    return authorized_documents
+
+
+def list_searchable_document_ids(
+    db: Session,
+    *,
+    clearance_level: int,
+    department_id: str,
+    is_admin: bool = False,
+    department_filter: str | None = None,
+) -> list[str]:
+    """Return IDs using the shared SQL authorization policy."""
+
+    return list(
+        list_searchable_documents(
+            db,
+            clearance_level=clearance_level,
+            department_id=department_id,
+            is_admin=is_admin,
+            department_filter=department_filter,
+        )
+    )
 
 
 def list_documents(

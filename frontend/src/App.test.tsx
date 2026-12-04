@@ -194,6 +194,12 @@ describe("Sprint 4 frontend workflows", () => {
   });
   it("allows managers Level 2 reads but only Level 1 uploads; ordinary users are read-only", async () => {
     await signIn();
+
+    expect(screen.getByText("Levels 1–2")).toBeInTheDocument();
+    expect(
+      screen.getByText("Levels 1–2 available"),
+    ).toBeInTheDocument();
+
     await documents();
     expect(
       screen
@@ -231,6 +237,10 @@ describe("Sprint 4 frontend workflows", () => {
       name: "Knowledge assistant",
       level: 1,
     });
+
+    expect(screen.getByText("Level 1 documents")).toBeInTheDocument();
+    expect(screen.getByText("Level 1 knowledge")).toBeInTheDocument();
+
     await documents();
     expect(screen.getByText(/view-only access/)).toBeInTheDocument();
     expect(
@@ -239,6 +249,12 @@ describe("Sprint 4 frontend workflows", () => {
   });
   it("uploads the admin-selected permission and refreshes real document status", async () => {
     await signIn("Admin");
+
+    expect(screen.getByText("Levels 1–3")).toBeInTheDocument();
+    expect(
+      screen.getByText("Levels 1–3 available"),
+    ).toBeInTheDocument();
+
     await documents();
     await userEvent.selectOptions(
       screen.getByLabelText("Document permission level"),

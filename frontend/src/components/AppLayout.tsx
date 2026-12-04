@@ -2,7 +2,6 @@ import { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { Icon } from "./Icon";
-import { productRole } from "../api/adapters";
 
 export function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
@@ -73,8 +72,8 @@ export function AppLayout() {
             <div className="sidebar-text">
               Permission-aware access
               <small>
-                {productRole(user.role) === "admin"
-                  ? "Levels 1–3"
+                {user.clearance > 1
+                  ? `Levels 1–${user.clearance}`
                   : "Level 1 documents"}
               </small>
             </div>
