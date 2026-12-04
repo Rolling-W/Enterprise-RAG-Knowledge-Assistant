@@ -207,6 +207,68 @@ describe("HTTP client and display adapters", () => {
     expect(file.size).toBe(6);
     expect(new Headers(init.headers).has("Content-Type")).toBe(false);
   });
+
+  it("normalizes DOCX MIME without manually setting a multipart boundary", async () => {
+    const transport = vi
+      .fn()
+      .mockResolvedValue(response(uploadFixture, 202));
+
+    const client = createApiClient({
+      mode: "live",
+      fetchTransport: transport,
+    });
+
+    await client.upload(
+      new File(["policy"], "policy.docx", {
+        type: "application/octet-stream",
+      }),
+      "token",
+    );
+
+    const init = transport.mock.calls[0][1] as RequestInit;
+    const file = (init.body as FormData).get("file") as File;
+
+    expect(file.type).toBe(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    );
+
+    expect(file.name).toBe("policy.docx");
+    expect(file.size).toBe(6);
+
+    expect(
+      new Headers(init.headers).has("Content-Type"),
+    ).toBe(false);
+  });
+
+  it("displays DOCX citations without artificial page or line numbers", () => {
+    const display = toAssistantResponse({
+      ...searchFixture,
+      results: [
+        {
+          ...searchFixture.results[0],
+          title: "travel-policy.docx",
+          content_type:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          content: "Accommodation | $200",
+          citation: {
+            page: null,
+            line_start: null,
+            line_end: null,
+          },
+        },
+      ],
+    });
+
+    const citation = display.citations[0];
+
+    expect(citation.title).toBe("travel-policy.docx");
+    expect(citation.content).toBe("Accommodation | $200");
+    expect(citation.page).toBeUndefined();
+    expect(citation.line_start).toBeUndefined();
+    expect(citation.line_end).toBeUndefined();
+    expect(citationLocation(citation)).toBe("Source excerpt");
+  });
+
   it("renders FastAPI validation errors as readable messages", async () => {
     const client = createApiClient({
       mode: "live",

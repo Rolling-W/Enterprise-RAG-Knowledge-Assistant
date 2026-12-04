@@ -17,9 +17,9 @@ from backend.retrieval.bm25 import BM25Retriever
 from backend.retrieval.qdrant_mapper import payload_to_chunk
 
 try:
-    from .qdrant_schema import COLLECTION_NAME, VECTOR_SIZE, access_filter, ensure_collection
+    from .qdrant_schema import COLLECTION_NAME, VECTOR_SIZE, access_filter, ensure_collection, metadata_consistency_filter, payload_matches_document_metadata
 except ImportError:
-    from qdrant_schema import COLLECTION_NAME, VECTOR_SIZE, access_filter, ensure_collection
+    from qdrant_schema import COLLECTION_NAME, VECTOR_SIZE, access_filter, ensure_collection, metadata_consistency_filter, payload_matches_document_metadata
 
 
 @dataclass(frozen=True)
@@ -304,29 +304,15 @@ def verify_document_permission(
     return verified_count
 
 
-def search(
-    client: QdrantClient,
+def _build_retrieval_filter(
     *,
-    query: str,
-    top_k: int,
-    mode: str,
     clearance_level: int,
     department_id: str,
     is_executive: bool,
-    department_filter: str | None = None,
-    allowed_document_ids: list[str] | None = None,
-) -> list[models.ScoredPoint]:
-
-    # PostgreSQL authorization is mandatory.
-    if allowed_document_ids is None:
-        raise ValueError(
-            "PostgreSQL document authorization is required"
-        )
-
-    if not allowed_document_ids:
-        return []
-
-    ensure_collection(client)
+    department_filter: str | None,
+    authorized_documents: dict[str, tuple[str, int]],
+) -> models.Filter:
+    """Build the shared authorization and consistency filter."""
 
     query_filter = access_filter(
         clearance_level=clearance_level,
@@ -338,19 +324,62 @@ def search(
         query_filter.must.append(
             models.FieldCondition(
                 key="department_id",
-                match=models.MatchValue(value=department_filter),
+                match=models.MatchValue(
+                    value=department_filter
+                ),
             )
         )
 
     query_filter.must.append(
-        models.FieldCondition(
-            key="document_id",
-            match=models.MatchAny(any=allowed_document_ids),
+        metadata_consistency_filter(
+            authorized_documents
         )
     )
 
+    return query_filter
+
+
+def search(
+    client: QdrantClient,
+    *,
+    query: str,
+    top_k: int,
+    mode: str,
+    clearance_level: int,
+    department_id: str,
+    is_executive: bool,
+    department_filter: str | None = None,
+    authorized_documents: dict[str, tuple[str, int]] | None = None,
+    enable_rerank: bool = True,
+) -> list[models.ScoredPoint]:
+
+    # PostgreSQL authorization metadata is mandatory.
+    if authorized_documents is None:
+        raise ValueError(
+            "PostgreSQL document authorization metadata is required"
+        )
+
+    if not authorized_documents:
+        return []
+
+    ensure_collection(client)
+
+    query_filter = _build_retrieval_filter(
+        clearance_level=clearance_level,
+        department_id=department_id,
+        is_executive=is_executive,
+        department_filter=department_filter,
+        authorized_documents=authorized_documents,
+    )
+
     if mode == "keyword":
-        return _keyword_search(client, query, top_k, query_filter)
+        return _keyword_search(
+            client,
+            query,
+            top_k,
+            query_filter,
+            authorized_documents=authorized_documents,
+        )
 
     # Retrieve a larger candidate pool for hybrid reranking.
     candidate_limit = max(20, top_k)
@@ -362,13 +391,24 @@ def search(
         limit=candidate_limit if mode == "hybrid" else top_k,
         with_payload=True,
     )
-    semantic = semantic_response.points
+    semantic = [
+        point
+        for point in semantic_response.points
+        if payload_matches_document_metadata(
+            point.payload,
+            authorized_documents,
+        )
+    ]
     if mode == "semantic":
         return semantic
 
     # Hybrid Search: Reciprocal Rank Fusion (RRF)
     keyword = _keyword_search(
-        client, query, candidate_limit, query_filter
+        client,
+        query,
+        candidate_limit,
+        query_filter,
+        authorized_documents=authorized_documents,
     )
 
     rrf_k = 60
@@ -403,6 +443,10 @@ def search(
 
     if not results:
         return []
+
+    # Allow evaluation of RRF without Cross-Encoder reranking.
+    if not enable_rerank:
+        return results[:top_k]
 
     # Prepare query-document pairs for Cross-Encoder.
     pairs = []
@@ -449,15 +493,17 @@ def search_debug(
     department_id: str,
     is_executive: bool,
     department_filter: str | None = None,
-    allowed_document_ids: list[str] | None = None,
+    authorized_documents: dict[str, tuple[str, int]] | None = None,
 ) -> tuple[list[dict], list[str], dict[str, float]]:
     """Return authorized search candidates with stage scores and timings."""
     from time import perf_counter
 
-    if allowed_document_ids is None:
-        raise ValueError("PostgreSQL document authorization is required")
+    if authorized_documents is None:
+        raise ValueError(
+            "PostgreSQL document authorization metadata is required"
+        )
 
-    if not allowed_document_ids:
+    if not authorized_documents:
         return [], [], {
             "authorization_filter": 0.0,
             "bm25": 0.0,
@@ -470,25 +516,12 @@ def search_debug(
 
     ensure_collection(client)
 
-    query_filter = access_filter(
+    query_filter = _build_retrieval_filter(
         clearance_level=clearance_level,
         department_id=department_id,
         is_executive=is_executive,
-    )
-
-    if department_filter:
-        query_filter.must.append(
-            models.FieldCondition(
-                key="department_id",
-                match=models.MatchValue(value=department_filter),
-            )
-        )
-
-    query_filter.must.append(
-        models.FieldCondition(
-            key="document_id",
-            match=models.MatchAny(any=allowed_document_ids),
-        )
+        department_filter=department_filter,
+        authorized_documents=authorized_documents,
     )
 
     timings = {
@@ -511,6 +544,7 @@ def search_debug(
             query,
             candidate_limit,
             query_filter,
+            authorized_documents=authorized_documents,
             return_raw_scores=True,
         )
 
@@ -527,6 +561,15 @@ def search_debug(
             limit=candidate_limit,
             with_payload=True,
         ).points
+
+        semantic = [
+            point
+            for point in semantic
+            if payload_matches_document_metadata(
+                point.payload,
+                authorized_documents,
+            )
+        ]
 
         timings["dense"] = (perf_counter() - started) * 1000
         stages.append("dense")
@@ -665,21 +708,36 @@ def get_chunk_content(
     *,
     document_id: str,
     chunk_id: str,
+    department_id: str,
+    permission_level: int,
 ) -> str | None:
-    """Retrieve the content of one specific document chunk."""
+    """Retrieve a chunk only when its access metadata matches SQL."""
 
     if not document_id or not chunk_id:
-        raise ValueError("Document ID and Chunk ID are required")
+        raise ValueError(
+            "Document ID and Chunk ID are required"
+        )
+
+    authorized_documents = {
+        document_id: (
+            department_id,
+            permission_level,
+        )
+    }
 
     chunk_filter = models.Filter(
         must=[
             models.FieldCondition(
                 key="document_id",
-                match=models.MatchValue(value=document_id),
+                match=models.MatchValue(
+                    value=document_id
+                ),
             ),
             models.FieldCondition(
                 key="chunk_id",
-                match=models.MatchValue(value=chunk_id),
+                match=models.MatchValue(
+                    value=chunk_id
+                ),
             ),
         ]
     )
@@ -696,9 +754,22 @@ def get_chunk_content(
         return None
 
     if len(points) > 1:
-        raise RuntimeError("Duplicate document chunk found")
+        raise RuntimeError(
+            "Duplicate document chunk found"
+        )
 
-    content = (points[0].payload or {}).get("content")
+    payload = points[0].payload or {}
+
+    if not payload_matches_document_metadata(
+        payload,
+        authorized_documents,
+    ):
+        return None
+
+    if payload.get("chunk_id") != chunk_id:
+        return None
+
+    content = payload.get("content")
 
     if not isinstance(content, str) or not content.strip():
         return None
@@ -712,6 +783,7 @@ def _keyword_search(
     top_k: int,
     query_filter: models.Filter,
     *,
+    authorized_documents: dict[str, tuple[str, int]],
     return_raw_scores: bool = False,
 ) -> list[models.ScoredPoint]:
 
@@ -731,7 +803,14 @@ def _keyword_search(
             with_vectors=False,
         )
 
-        records.extend(batch)
+        records.extend(
+            record
+            for record in batch
+            if payload_matches_document_metadata(
+                record.payload,
+                authorized_documents,
+            )
+        )
 
         if offset is None:
             break

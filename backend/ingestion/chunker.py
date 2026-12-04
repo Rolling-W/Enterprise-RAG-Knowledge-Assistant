@@ -216,7 +216,7 @@ class DocumentChunker:
         if element.element_type != "Title":
             return False
 
-        if element.source_file.lower().endswith((".md", ".markdown")):
+        if element.source_file.lower().endswith((".md", ".markdown", ".docx")):
             return True
 
         text = element.text.strip()

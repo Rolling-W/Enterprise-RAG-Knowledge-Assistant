@@ -67,7 +67,12 @@ describe("FileUpload", () => {
     );
     expect(onUploaded).toHaveBeenCalledWith(indexed);
   });
-  it.each(["policy.pdf", "policy.md", "policy.txt"])(
+  it.each([
+    "policy.pdf",
+    "policy.md",
+    "policy.txt",
+    "policy.docx",
+  ])(
     "selects and uploads %s",
     async (name) => {
       const upload = vi
@@ -90,22 +95,39 @@ describe("FileUpload", () => {
       );
     },
   );
-  it("supports dragging and removing a selection", () => {
-    const { container } = render(<FileUpload onUpload={vi.fn()} />);
-    const dropzone = container.querySelector(".dropzone")!;
-    fireEvent.dragOver(dropzone);
-    expect(dropzone).toHaveClass("dragging");
-    fireEvent.drop(dropzone, {
-      dataTransfer: { files: [new File(["pdf"], "policy.pdf")] },
-    });
-    expect(screen.getByText("policy.pdf")).toBeInTheDocument();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Remove selected file" }),
-    );
-    expect(
-      screen.queryByRole("button", { name: "Upload document" }),
-    ).not.toBeInTheDocument();
-  });
+  it.each(["policy.pdf", "policy.docx"])(
+    "supports dragging and removing %s",
+    (name) => {
+      const { container } = render(
+        <FileUpload onUpload={vi.fn()} />
+      );
+
+      const dropzone = container.querySelector(".dropzone")!;
+
+      fireEvent.dragOver(dropzone);
+      expect(dropzone).toHaveClass("dragging");
+
+      fireEvent.drop(dropzone, {
+        dataTransfer: {
+          files: [new File(["document"], name)],
+        },
+      });
+
+      expect(screen.getByText(name)).toBeInTheDocument();
+
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Remove selected file",
+        }),
+      );
+
+      expect(
+        screen.queryByRole("button", {
+          name: "Upload document",
+        }),
+      ).not.toBeInTheDocument();
+    },
+  );
   it("rejects unsupported, empty, oversized, and multiple files", () => {
     const upload = vi.fn();
     const { container } = render(<FileUpload onUpload={upload} />);

@@ -194,6 +194,12 @@ describe("Sprint 4 frontend workflows", () => {
   });
   it("allows managers Level 2 reads but only Level 1 uploads; ordinary users are read-only", async () => {
     await signIn();
+
+    expect(screen.getByText("Levels 1–2")).toBeInTheDocument();
+    expect(
+      screen.getByText("Levels 1–2 available"),
+    ).toBeInTheDocument();
+
     await documents();
     expect(
       screen
@@ -204,6 +210,26 @@ describe("Sprint 4 frontend workflows", () => {
       screen.queryByRole("button", { name: /Delete Employee/ }),
     ).not.toBeInTheDocument();
     expect(screen.getByText("Manager_Playbook.pdf")).toBeInTheDocument();
+    const catalogFilter = screen.getByLabelText(/^Permission level$/i);
+
+    expect(
+      Array.from(
+        catalogFilter.querySelectorAll("option"),
+        (option) => option.value,
+      ).filter(Boolean),
+    ).toEqual(["1", "2"]);
+
+    await userEvent.selectOptions(catalogFilter, "2");
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Manager_Playbook.pdf"),
+      ).toBeInTheDocument();
+
+      expect(
+        screen.queryByText("Employee_Handbook.pdf"),
+      ).not.toBeInTheDocument();
+    });
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     await userEvent.click(screen.getByRole("button", { name: "User" }));
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -211,6 +237,10 @@ describe("Sprint 4 frontend workflows", () => {
       name: "Knowledge assistant",
       level: 1,
     });
+
+    expect(screen.getByText("Level 1 documents")).toBeInTheDocument();
+    expect(screen.getByText("Level 1 knowledge")).toBeInTheDocument();
+
     await documents();
     expect(screen.getByText(/view-only access/)).toBeInTheDocument();
     expect(
@@ -219,6 +249,12 @@ describe("Sprint 4 frontend workflows", () => {
   });
   it("uploads the admin-selected permission and refreshes real document status", async () => {
     await signIn("Admin");
+
+    expect(screen.getByText("Levels 1–3")).toBeInTheDocument();
+    expect(
+      screen.getByText("Levels 1–3 available"),
+    ).toBeInTheDocument();
+
     await documents();
     await userEvent.selectOptions(
       screen.getByLabelText("Document permission level"),
@@ -239,6 +275,13 @@ describe("Sprint 4 frontend workflows", () => {
       "Executive",
     );
     expect(within(row).getByText("Level 3")).toBeInTheDocument();
+    expect(
+      screen.getByRole("columnheader", { name: "Department" }),
+    ).toBeInTheDocument();
+
+    expect(
+      within(row).getByRole("cell", { name: "Executive" }),
+    ).toBeInTheDocument();
     await waitFor(
       () =>
         expect(
@@ -246,6 +289,26 @@ describe("Sprint 4 frontend workflows", () => {
         ).toHaveTextContent("Ready"),
       { timeout: 3500 },
     );
+
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Details weekly-policy.pdf",
+      }),
+    );
+
+    const source = await screen.findByRole("dialog");
+
+    expect(
+      await within(source).findByText("Department", { exact: true }),
+    ).toBeInTheDocument();
+
+    expect(
+      within(source).getByText("Executive", { exact: true }),
+    ).toBeInTheDocument();
+
+    expect(
+      within(source).getByText("PDF", { exact: true }),
+    ).toBeInTheDocument();
   });
   it("uses backend-provided actions even when a local admin role could manage", async () => {
     await signIn("Admin");

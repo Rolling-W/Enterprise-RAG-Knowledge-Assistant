@@ -1,0 +1,542 @@
+{
+  "dataset_name": "Enterprise RAG Retrieval Benchmark v2",
+  "version": "2.0",
+  "description": "A labeled multi-format retrieval benchmark combining existing PDF documents and synthetic enterprise policies.",
+  "configuration": {
+    "top_k": 10,
+    "candidate_limit": 20,
+    "recall_k": 5,
+    "mrr_k": 10,
+    "latency_runs": 5,
+    "strategies": [
+      "keyword",
+      "semantic",
+      "hybrid_rrf",
+      "hybrid_reranked"
+    ],
+    "evaluation_role": {
+      "role": "admin",
+      "department": "Executive",
+      "clearance_level": 3
+    },
+    "targets": {
+      "mrr_at_10": 0.7
+    }
+  },
+  "documents": [
+    {
+      "id": "charter",
+      "path": "sample_data/project_charter.pdf",
+      "department": "Engineering",
+      "permission_level": 2,
+      "content_type": "application/pdf"
+    },
+    {
+      "id": "handbook",
+      "path": "sample_data/staff_handbook_UIndy.pdf",
+      "department": "HR",
+      "permission_level": 1,
+      "content_type": "application/pdf"
+    },
+    {
+      "id": "travel",
+      "path": "scripts/evaluation/documents/sprint5-travel-policy.docx",
+      "department": "General",
+      "permission_level": 2,
+      "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    },
+    {
+      "id": "procurement",
+      "path": "scripts/evaluation/documents/procurement-policy.docx",
+      "department": "Finance",
+      "permission_level": 2,
+      "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    },
+    {
+      "id": "it_security",
+      "path": "scripts/evaluation/documents/it-security-policy.md",
+      "department": "IT",
+      "permission_level": 2,
+      "content_type": "text/markdown"
+    },
+    {
+      "id": "benefits",
+      "path": "scripts/evaluation/documents/employee-benefits.txt",
+      "department": "Global",
+      "permission_level": 1,
+      "content_type": "text/plain"
+    },
+    {
+      "id": "executive_travel",
+      "path": "scripts/evaluation/documents/executive-travel-policy.docx",
+      "department": "Executive",
+      "permission_level": 3,
+      "content_type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "distractor": true
+    },
+    {
+      "id": "handbook_distractor",
+      "path": "sample_data/staff_handbook_sample.pdf",
+      "department": "HR",
+      "permission_level": 1,
+      "content_type": "application/pdf",
+      "distractor": true
+    }
+  ],
+  "questions": [
+    {
+      "id": "H01",
+      "category": "direct_fact",
+      "query": "What is the University of Indianapolis smoking and vaping policy?",
+      "expected_answer": "Smoking, vaping and smokeless tobacco are prohibited in campus buildings and on campus property, with specified exceptions.",
+      "expected_evidence": [
+        {
+          "document": "handbook",
+          "source": "staff_handbook_UIndy.pdf",
+          "text": "Smoking, vaping, and the use of smokeless tobacco, is prohibited in all campus buildings and on campus property.",
+          "page": 62
+        },
+        {
+          "document": "handbook",
+          "source": "staff_handbook_UIndy.pdf",
+          "text": "Permissible areas for the use of tobacco products include inside private vehicles and public areas along city streets",
+          "page": 62
+        }
+      ]
+    },
+    {
+      "id": "H02",
+      "category": "direct_fact",
+      "query": "Where are employees and visitors allowed to use tobacco products under the University of Indianapolis policy?",
+      "expected_answer": "Inside private vehicles and public areas along city streets.",
+      "expected_evidence": [
+        {
+          "document": "handbook",
+          "source": "staff_handbook_UIndy.pdf",
+          "text": "Permissible areas for the use of tobacco products include inside private vehicles and public areas along city streets",
+          "page": 62
+        }
+      ]
+    },
+    {
+      "id": "H03",
+      "category": "semantic_paraphrase",
+      "query": "Can I smoke in my car while parked on the University of Indianapolis campus?",
+      "expected_answer": "Yes, inside a private vehicle.",
+      "expected_evidence": [
+        {
+          "document": "handbook",
+          "source": "staff_handbook_UIndy.pdf",
+          "text": "Permissible areas for the use of tobacco products include inside private vehicles and public areas along city streets",
+          "page": 62
+        }
+      ]
+    },
+    {
+      "id": "H04",
+      "category": "direct_fact",
+      "query": "How many weeks of unpaid family and medical leave can eligible University of Indianapolis employees take in a rolling 12-month period?",
+      "expected_answer": "Up to a combined total of 12 weeks for qualifying reasons.",
+      "expected_evidence": [
+        {
+          "document": "handbook",
+          "source": "staff_handbook_UIndy.pdf",
+          "text": "Eligible employees may take up to a combined total of 12 weeks of unpaid leave within a given rolling 12-month period",
+          "page": 19
+        }
+      ]
+    },
+    {
+      "id": "H05",
+      "category": "direct_fact",
+      "query": "How many hours must a University of Indianapolis employee actually work in a week before overtime may apply?",
+      "expected_answer": "More than 40 hours per work week.",
+      "expected_evidence": [
+        {
+          "document": "handbook",
+          "source": "staff_handbook_UIndy.pdf",
+          "text": "Time worked in excess of forty (40) hours per work week (Sunday - Saturday) must be recorded and may qualify for overtime pay.",
+          "page": 45
+        }
+      ]
+    },
+    {
+      "id": "H06",
+      "category": "direct_fact",
+      "query": "How many paid bereavement leave days can regular full-time University of Indianapolis employees receive after an immediate family member dies?",
+      "expected_answer": "Up to three paid working days within one week of the death.",
+      "expected_evidence": [
+        {
+          "document": "handbook",
+          "source": "staff_handbook_UIndy.pdf",
+          "text": "Regular Full-Time employees may be granted up to three (3) working days with pay within one (1) week from the date of the death of an immediate family member.",
+          "page": 70
+        }
+      ]
+    },
+    {
+      "id": "C01",
+      "category": "direct_fact",
+      "query": "What is the Enterprise RAG Knowledge Assistant project's budget cap?",
+      "expected_answer": "A preliminary total budget cap of $100.",
+      "expected_evidence": [
+        {
+          "document": "charter",
+          "source": "project_charter.pdf",
+          "text": "The project will operate under a preliminary total budget cap of $100 for the Capstone development period.",
+          "page": 14
+        }
+      ]
+    },
+    {
+      "id": "C02",
+      "category": "multi_evidence",
+      "query": "What features or capabilities are explicitly excluded from the Enterprise RAG Knowledge Assistant project's scope?",
+      "expected_answer": "Custom LLM pre-training, legacy mainframe integrations, real-time voice/audio processing, and on-premise physical hardware provisioning.",
+      "expected_evidence": [
+        {
+          "document": "charter",
+          "source": "project_charter.pdf",
+          "text": "Custom LLM Pre-training",
+          "page": 7
+        },
+        {
+          "document": "charter",
+          "source": "project_charter.pdf",
+          "text": "Legacy Mainframe Integrations",
+          "page": 7
+        },
+        {
+          "document": "charter",
+          "source": "project_charter.pdf",
+          "text": "Real-Time Voice/Audio Processing",
+          "page": 7
+        },
+        {
+          "document": "charter",
+          "source": "project_charter.pdf",
+          "text": "On-Premise Physical Hardware Provisioning",
+          "page": 7
+        }
+      ]
+    },
+    {
+      "id": "C03",
+      "category": "direct_fact",
+      "query": "What development methodology does the Enterprise RAG Knowledge Assistant project follow?",
+      "expected_answer": "Agile development with two-week iterations and weekly integration checkpoints.",
+      "expected_evidence": [
+        {
+          "document": "charter",
+          "source": "project_charter.pdf",
+          "text": "The project will follow an Agile development methodology with two-week iterations and weekly integration checkpoints.",
+          "page": 8
+        }
+      ]
+    },
+    {
+      "id": "C04",
+      "category": "semantic_paraphrase",
+      "query": "What is the primary goal of the Enterprise RAG Knowledge Assistant?",
+      "expected_answer": "Design, implement, and evaluate a functional prototype of a secure, enterprise-oriented RAG knowledge assistant.",
+      "expected_evidence": [
+        {
+          "document": "charter",
+          "source": "project_charter.pdf",
+          "text": "The goal of this project is to design, implement, and evaluate a functional prototype of a secure, enterprise-oriented Retrieval-Augmented Generation (RAG) knowledge assistant.",
+          "page": 4
+        }
+      ]
+    },
+    {
+      "id": "T01",
+      "category": "distractor_disambiguation",
+      "query": "What is the international accommodation reimbursement limit for non-executive employees?",
+      "expected_answer": "$260 per night.",
+      "expected_evidence": [
+        {
+          "document": "travel",
+          "source": "sprint5-travel-policy.docx",
+          "text": "Accommodation | $185 per night | $260 per night"
+        }
+      ]
+    },
+    {
+      "id": "T02",
+      "category": "table_lookup",
+      "query": "How much can non-executive employees claim for meals and ground transportation per day during overseas business trips?",
+      "expected_answer": "$95 per day for meals and $70 per day for ground transportation.",
+      "expected_evidence": [
+        {
+          "document": "travel",
+          "source": "sprint5-travel-policy.docx",
+          "text": "Meals | $65 per day | $95 per day"
+        },
+        {
+          "document": "travel",
+          "source": "sprint5-travel-policy.docx",
+          "text": "Ground Transportation | $45 per day | $70 per day"
+        }
+      ]
+    },
+    {
+      "id": "T03",
+      "category": "multi_evidence",
+      "query": "How far in advance must a regular employee obtain travel approval, and when must the expense report be submitted after returning?",
+      "expected_answer": "At least five business days before departure; within 14 calendar days after returning.",
+      "expected_evidence": [
+        {
+          "document": "travel",
+          "source": "sprint5-travel-policy.docx",
+          "text": "All business trips require manager approval at least five business days before departure."
+        },
+        {
+          "document": "travel",
+          "source": "sprint5-travel-policy.docx",
+          "text": "Employees must submit expense reports within 14 calendar days after returning from a business trip."
+        }
+      ]
+    },
+    {
+      "id": "T04",
+      "category": "semantic_paraphrase",
+      "query": "Does a regular employee need to provide an original receipt for a $40 business expense?",
+      "expected_answer": "Yes. Original receipts are required for expenses exceeding $25.",
+      "expected_evidence": [
+        {
+          "document": "travel",
+          "source": "sprint5-travel-policy.docx",
+          "text": "Original receipts are required for expenses exceeding $25."
+        }
+      ]
+    },
+    {
+      "id": "T05",
+      "category": "distractor_disambiguation",
+      "query": "Who must authorize exceptions to the standard travel reimbursement limits, and in what form?",
+      "expected_answer": "Written approval from the Finance Director.",
+      "expected_evidence": [
+        {
+          "document": "travel",
+          "source": "sprint5-travel-policy.docx",
+          "text": "Exceptions to the reimbursement limits require written approval from the Finance Director."
+        }
+      ]
+    },
+    {
+      "id": "P01",
+      "category": "semantic_paraphrase",
+      "query": "Who must authorize a purchase costing $750 under the corporate procurement policy?",
+      "expected_answer": "The Finance Director.",
+      "expected_evidence": [
+        {
+          "document": "procurement",
+          "source": "procurement-policy.docx",
+          "text": "Purchases exceeding $500 require approval from the Finance Director."
+        }
+      ]
+    },
+    {
+      "id": "P02",
+      "category": "semantic_paraphrase",
+      "query": "How many supplier quotations are required for a corporate purchase worth $6,000?",
+      "expected_answer": "At least three written quotations from approved suppliers.",
+      "expected_evidence": [
+        {
+          "document": "procurement",
+          "source": "procurement-policy.docx",
+          "text": "Purchases exceeding $5,000 require at least three written quotations from approved suppliers."
+        }
+      ]
+    },
+    {
+      "id": "P03",
+      "category": "table_lookup",
+      "query": "What is the standard laptop purchase limit and its approval authority?",
+      "expected_answer": "$1,800; IT Manager.",
+      "expected_evidence": [
+        {
+          "document": "procurement",
+          "source": "procurement-policy.docx",
+          "text": "Laptop | $1,800 | IT Manager"
+        }
+      ]
+    },
+    {
+      "id": "P04",
+      "category": "table_lookup",
+      "query": "What are the standard purchasing limits for monitors and office furniture?",
+      "expected_answer": "$450 for monitors and $1,200 for office furniture.",
+      "expected_evidence": [
+        {
+          "document": "procurement",
+          "source": "procurement-policy.docx",
+          "text": "Monitor | $450 | Department Manager"
+        },
+        {
+          "document": "procurement",
+          "source": "procurement-policy.docx",
+          "text": "Office Furniture | $1,200 | Finance Director"
+        }
+      ]
+    },
+    {
+      "id": "P05",
+      "category": "multi_evidence",
+      "query": "How soon must approved supplier invoices be paid, and how long must procurement records be retained?",
+      "expected_answer": "Within 30 calendar days of invoice approval; seven years.",
+      "expected_evidence": [
+        {
+          "document": "procurement",
+          "source": "procurement-policy.docx",
+          "text": "Standard supplier invoices must be paid within 30 calendar days of invoice approval."
+        },
+        {
+          "document": "procurement",
+          "source": "procurement-policy.docx",
+          "text": "Purchase orders, supplier quotations, and invoices must be retained for seven years."
+        }
+      ]
+    },
+    {
+      "id": "IT01",
+      "category": "direct_fact",
+      "query": "What is the minimum length of a corporate employee password?",
+      "expected_answer": "At least 14 characters.",
+      "expected_evidence": [
+        {
+          "document": "it_security",
+          "source": "it-security-policy.md",
+          "text": "All employee passwords must contain at least 14 characters."
+        }
+      ]
+    },
+    {
+      "id": "IT02",
+      "category": "direct_fact",
+      "query": "Which corporate services and accounts require multi-factor authentication?",
+      "expected_answer": "Remote access, administrative accounts, and corporate email services.",
+      "expected_evidence": [
+        {
+          "document": "it_security",
+          "source": "it-security-policy.md",
+          "text": "Multi-factor authentication is mandatory for all remote access, administrative accounts, and corporate email services."
+        }
+      ]
+    },
+    {
+      "id": "IT03",
+      "category": "semantic_paraphrase",
+      "query": "How quickly must employees notify the IT Security Team after discovering a suspected cyberattack?",
+      "expected_answer": "Within two hours of discovery.",
+      "expected_evidence": [
+        {
+          "document": "it_security",
+          "source": "it-security-policy.md",
+          "text": "Suspected security incidents must be reported to the IT Security Team within 2 hours of discovery."
+        }
+      ]
+    },
+    {
+      "id": "IT04",
+      "category": "multi_evidence",
+      "query": "What are the recovery point objective and recovery time objective for production databases?",
+      "expected_answer": "RPO: 24 hours; RTO: 4 hours.",
+      "expected_evidence": [
+        {
+          "document": "it_security",
+          "source": "it-security-policy.md",
+          "text": "The recovery point objective (RPO) is 24 hours."
+        },
+        {
+          "document": "it_security",
+          "source": "it-security-policy.md",
+          "text": "The recovery time objective (RTO) is 4 hours."
+        }
+      ]
+    },
+    {
+      "id": "IT05",
+      "category": "multi_evidence",
+      "query": "How often must production databases be backed up, and how quickly must departing employees' access be revoked?",
+      "expected_answer": "Every 24 hours; within four hours of official termination.",
+      "expected_evidence": [
+        {
+          "document": "it_security",
+          "source": "it-security-policy.md",
+          "text": "Production databases must be backed up every 24 hours."
+        },
+        {
+          "document": "it_security",
+          "source": "it-security-policy.md",
+          "text": "Departing employees must have their corporate system access revoked within 4 hours of their official termination time."
+        }
+      ]
+    },
+    {
+      "id": "B01",
+      "category": "distractor_disambiguation",
+      "query": "Under the Corporate Employee Benefits Policy, how much paid annual leave can a full-time employee take each year?",
+      "expected_answer": "23 days per calendar year.",
+      "expected_evidence": [
+        {
+          "document": "benefits",
+          "source": "employee-benefits.txt",
+          "text": "Full-time employees receive 23 days of paid annual leave per calendar year."
+        }
+      ]
+    },
+    {
+      "id": "B02",
+      "category": "semantic_paraphrase",
+      "query": "How many unused annual leave days can corporate employees transfer to the following year?",
+      "expected_answer": "A maximum of five days.",
+      "expected_evidence": [
+        {
+          "document": "benefits",
+          "source": "employee-benefits.txt",
+          "text": "Unused annual leave may be carried forward up to a maximum of 5 days."
+        }
+      ]
+    },
+    {
+      "id": "B03",
+      "category": "semantic_paraphrase",
+      "query": "What is the company's yearly allowance for employee professional development?",
+      "expected_answer": "$1,500 per employee.",
+      "expected_evidence": [
+        {
+          "document": "benefits",
+          "source": "employee-benefits.txt",
+          "text": "The annual professional development reimbursement limit is $1,500 per employee."
+        }
+      ]
+    },
+    {
+      "id": "B04",
+      "category": "distractor_disambiguation",
+      "query": "How long must a new corporate employee work before becoming eligible for health insurance?",
+      "expected_answer": "30 calendar days.",
+      "expected_evidence": [
+        {
+          "document": "benefits",
+          "source": "employee-benefits.txt",
+          "text": "Employees become eligible for corporate health insurance after 30 calendar days of employment."
+        }
+      ]
+    },
+    {
+      "id": "B05",
+      "category": "direct_fact",
+      "query": "What percentage of eligible base salary will the company match in retirement contributions?",
+      "expected_answer": "Up to 6%.",
+      "expected_evidence": [
+        {
+          "document": "benefits",
+          "source": "employee-benefits.txt",
+          "text": "The company matches retirement contributions up to 6% of eligible base salary."
+        }
+      ]
+    }
+  ]
+}

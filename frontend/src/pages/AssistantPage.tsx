@@ -12,7 +12,6 @@ import { api, ApiError } from "../api/client";
 import type { SearchMode } from "../api/contracts";
 import {
   citationLocation,
-  productRole,
   toAssistantResponse,
   toMessages,
 } from "../api/adapters";
@@ -354,8 +353,8 @@ export function AssistantPage() {
       <div className="assistant-scope">
         <span>
           <Icon name="shield" size={15} />
-          {productRole(session!.user.role) === "admin"
-            ? "Levels 1–3 available"
+          {session!.user.clearance > 1
+            ? `Levels 1–${session!.user.clearance} available`
             : "Level 1 knowledge"}
         </span>
         <Link to="/documents">

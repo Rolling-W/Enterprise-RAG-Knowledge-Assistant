@@ -8,19 +8,25 @@ import unittest
 import warnings
 from unittest.mock import patch
 import math
+from io import BytesIO
+from docx import Document as WordDocument
 
 from fastapi.testclient import TestClient
 from qdrant_client import QdrantClient
 
 from backend import main
+from backend.qdrant_schema import COLLECTION_NAME
+from backend.database.models import Base, Document
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from backend.database.models import Base
 
-
+DOCX_MIME_TYPE = (
+    "application/vnd.openxmlformats-officedocument."
+    "wordprocessingml.document"
+)
 
 class ApiIntegrationTests(unittest.TestCase):
     def setUp(self):
@@ -158,7 +164,6 @@ class ApiIntegrationTests(unittest.TestCase):
                 self.assertEqual(results[0]["permission_level"], 1)
 
 
-
     def test_empty_upload_and_openapi_contract(self):
         response = self.client.post("/api/v1/upload", headers=self.login(), data={"department_id": "General"}, files={"file": ("empty.txt", b"", "text/plain")})
         self.assertEqual(response.status_code, 400)
@@ -168,6 +173,7 @@ class ApiIntegrationTests(unittest.TestCase):
         for path in ("/api/v1/auth/login", "/api/v1/upload", "/api/v1/search"):
             self.assertIn(path, spec["paths"])
         self.assertIn("score", spec["components"]["schemas"]["SearchResult"]["properties"])
+
 
     def test_department_assignment_is_required_and_authorized(self):
         executive = self.login("executive@enterprise.local")
@@ -196,6 +202,54 @@ class ApiIntegrationTests(unittest.TestCase):
             files={"file": ("policy.txt", b"Executive policy", "text/plain")},
         )
         self.assertEqual(unauthorized.status_code, 403)
+
+        document_id = uploaded.json()["document_id"]
+
+        # Authorized users receive consistent department metadata.
+        for headers in (executive, manager):
+            catalog = self.client.get(
+                "/api/v1/documents",
+                headers=headers,
+            )
+            self.assertEqual(catalog.status_code, 200, catalog.text)
+
+            matching = [
+                item for item in catalog.json()["items"]
+                if item["document_id"] == document_id
+            ]
+
+            self.assertEqual(len(matching), 1)
+            self.assertEqual(matching[0]["department_id"], "General")
+            self.assertEqual(matching[0]["permission_level"], 2)
+
+            detail = self.client.get(
+                f"/api/v1/documents/{document_id}",
+                headers=headers,
+            )
+            self.assertEqual(detail.status_code, 200, detail.text)
+            self.assertEqual(detail.json()["department_id"], "General")
+            self.assertEqual(detail.json()["permission_level"], 2)
+
+        # Standard Staff must not receive restricted document metadata.
+        staff = self.login("staff@enterprise.local")
+
+        catalog = self.client.get(
+            "/api/v1/documents",
+            headers=staff,
+        )
+        self.assertEqual(catalog.status_code, 200, catalog.text)
+        self.assertFalse(
+            any(
+                item["document_id"] == document_id
+                for item in catalog.json()["items"]
+            )
+        )
+
+        detail = self.client.get(
+            f"/api/v1/documents/{document_id}",
+            headers=staff,
+        )
+        self.assertEqual(detail.status_code, 404)
 
 
     def test_multi_document_hybrid_retrieval(self):
@@ -322,6 +376,208 @@ class ApiIntegrationTests(unittest.TestCase):
 
         print("\nTXT Citation:", result["citation"])
 
+
+    def test_docx_upload_and_citation(self):
+        headers = self.login()
+
+        document = WordDocument()
+        document.add_heading("Travel Policy", level=1)
+        document.add_paragraph(
+            "Employees must submit receipts for travel expenses."
+        )
+
+        table = document.add_table(rows=2, cols=2)
+        table.cell(0, 0).text = "Category"
+        table.cell(0, 1).text = "Daily Limit"
+        table.cell(1, 0).text = "Accommodation"
+        table.cell(1, 1).text = "$200"
+
+        buffer = BytesIO()
+        document.save(buffer)
+
+        response = self.client.post(
+            "/api/v1/upload",
+            headers=headers,
+            data={
+                "department_id": "General",
+                "permission_level": "1",
+            },
+            files={
+                "file": (
+                    "travel-policy.docx",
+                    buffer.getvalue(),
+                    DOCX_MIME_TYPE,
+                )
+            },
+        )
+
+        self.assertEqual(
+            response.status_code, 202, response.text
+        )
+
+        body = response.json()
+
+        self.assertEqual(body["status"], "indexed")
+        self.assertEqual(body["department_id"], "General")
+        self.assertEqual(body["permission_level"], 1)
+
+        document_id = body["document_id"]
+
+        for mode in ("keyword", "semantic", "hybrid"):
+            with self.subTest(mode=mode):
+                response = self.client.post(
+                    "/api/v1/search",
+                    headers=headers,
+                    json={
+                        "query": "accommodation daily limit",
+                        "search_mode": mode,
+                    },
+                )
+
+                self.assertEqual(
+                    response.status_code,
+                    200,
+                    response.text,
+                )
+
+                results = response.json()["results"]
+
+                self.assertGreater(len(results), 0)
+
+                result = results[0]
+
+                self.assertEqual(
+                    result["document_id"], document_id
+                )
+                self.assertEqual(
+                    result["title"], "travel-policy.docx"
+                )
+                self.assertEqual(
+                    result["department_id"], "General"
+                )
+                self.assertEqual(
+                    result["permission_level"], 1
+                )
+
+                self.assertIn(
+                    "Accommodation | $200",
+                    result["content"],
+                )
+
+                self.assertEqual(
+                    result["citation"],
+                    {
+                        "page": None,
+                        "line_start": None,
+                        "line_end": None,
+                    },
+                )
+
+                chunk_id = result["chunk_id"]
+
+                preview = self.client.get(
+                    f"/api/v1/documents/{document_id}"
+                    f"/chunks/{chunk_id}",
+                    headers=headers,
+                )
+
+                self.assertEqual(
+                    preview.status_code,
+                    200,
+                    preview.text,
+                )
+
+                self.assertIn(
+                    "Accommodation | $200",
+                    preview.json()["content"],
+                )
+
+    def _assert_failed_upload(
+        self,
+        *,
+        filename,
+        content,
+        content_type,
+        expected_detail,
+    ):
+        response = self.client.post(
+            "/api/v1/upload",
+            headers=self.login(),
+            data={"department_id": "General"},
+            files={
+                "file": (
+                    filename,
+                    content,
+                    content_type,
+                )
+            },
+        )
+
+        self.assertEqual(
+            response.status_code, 400, response.text
+        )
+
+        self.assertEqual(
+            response.json()["detail"],
+            expected_detail,
+        )
+
+        TestingSessionLocal = sessionmaker(
+            bind=self.db_engine
+        )
+
+        with TestingSessionLocal() as db:
+            document = db.scalar(
+                select(Document).where(
+                    Document.filename == filename
+                )
+            )
+
+            self.assertIsNotNone(document)
+            self.assertEqual(document.status, "failed")
+
+        if self.store.collection_exists(COLLECTION_NAME):
+            point_count = self.store.count(
+                collection_name=COLLECTION_NAME,
+                exact=True,
+            ).count
+
+            self.assertEqual(point_count, 0)
+
+    def test_invalid_docx_upload(self):
+        self._assert_failed_upload(
+            filename="invalid.docx",
+            content=b"This is not a valid DOCX document.",
+            content_type=DOCX_MIME_TYPE,
+            expected_detail=(
+                "Invalid or corrupted DOCX document"
+            ),
+        )
+
+    def test_empty_docx_upload(self):
+        document = WordDocument()
+
+        buffer = BytesIO()
+        document.save(buffer)
+
+        self._assert_failed_upload(
+            filename="empty.docx",
+            content=buffer.getvalue(),
+            content_type=DOCX_MIME_TYPE,
+            expected_detail=(
+                "Document contains no indexable content"
+            ),
+        )
+
+    def test_whitespace_only_txt_upload(self):
+        self._assert_failed_upload(
+            filename="whitespace.txt",
+            content=b"   \n\t\n   ",
+            content_type="text/plain",
+            expected_detail=(
+                "Document contains no indexable content"
+            ),
+        )
 
     def test_pdf_upload_and_citation(self):
         from pathlib import Path

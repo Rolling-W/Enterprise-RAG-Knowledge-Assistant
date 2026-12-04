@@ -1866,6 +1866,8 @@ textarea::placeholder {
   background: #eef4ff;
 
   p {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     color: #536f98;
     font-size: 15px;
     line-height: 1.8;

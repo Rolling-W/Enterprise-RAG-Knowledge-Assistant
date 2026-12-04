@@ -57,6 +57,7 @@ export interface DocumentSummary {
   title: string;
   content_type: string;
   size_bytes: number;
+  department_id: string;
   permission_level: PermissionLevel;
   creator: CreatorSummary;
   created_at: string;

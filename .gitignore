@@ -36,3 +36,13 @@ sample_data/technical_document_postgreSQL.pdf
 
 # Local Test Outputs
 scripts/retrieval_results.csv
+
+# Evaluation Outputs
+scripts/evaluation/results/*.json
+
+# Official benchmark artifacts
+# Pre-security-fix baseline
+!scripts/evaluation/results/benchmark_20261204T000215873424Z.json
+
+# Final post-security-fix benchmark
+!scripts/evaluation/results/benchmark_20261204T115547500876Z.json

@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 from uuid import NAMESPACE_URL, uuid4, uuid5
 import logging
+from math import isfinite
 
 import jwt
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, status, BackgroundTasks
@@ -33,6 +34,7 @@ from backend.services.document_service import (
     create_document,
     update_document_status,
     list_searchable_document_ids,
+    list_searchable_documents,
     list_documents,
 )
 from backend.services.document_permission_service import (
@@ -57,6 +59,19 @@ except ImportError:
 
 
 logger = logging.getLogger(__name__)
+
+# Conversation-only relevance filtering.
+# Calibrated for cross-encoder/ms-marco-MiniLM-L-6-v2
+# using the Sprint 5 retrieval evaluation dataset.
+# Scores are raw model outputs, not probabilities.
+CONVERSATION_MIN_RELEVANCE_SCORE = -5.0
+
+INSUFFICIENT_EVIDENCE_MESSAGE = (
+    "I couldn't find sufficiently relevant information "
+    "in the documents you have access to. "
+    "Please try rephrasing your question or providing "
+    "more specific details."
+)
 
 class ErrorResponse(BaseModel):
     detail: str
@@ -211,6 +226,7 @@ class DocumentSummary(BaseModel):
     title: str
     content_type: str
     size_bytes: int = Field(ge=0)
+    department_id: str
     permission_level: int = Field(ge=1, le=3)
     creator: DocumentCreator
     created_at: datetime
@@ -499,11 +515,18 @@ def _generate_conversation_answer(
         db=db,
     )
 
-    # Step 4: Build context from authorized search results.
+    # Step 4: Filter authorized results and build grounded context.
+    relevant_results = [
+        result
+        for result in search_response.results
+        if isfinite(result.score)
+        and result.score >= CONVERSATION_MIN_RELEVANCE_SCORE
+    ]
+
     context_parts = []
     citations = []
 
-    for index, result in enumerate(search_response.results, start=1):
+    for index, result in enumerate(relevant_results, start=1):
         context_parts.append(
             f"[Source {index}]\n"
             f"Document: {result.title}\n"
@@ -525,18 +548,22 @@ def _generate_conversation_answer(
 
     context = "\n\n---\n\n".join(context_parts)
 
-    # Step 5: Generate a grounded answer.
-    try:
-        answer = generate_answer(
-            question=question,
-            context=context,
-        )
-    except Exception as exc:
-        logger.exception("Answer generation failed")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Answer generation service is unavailable",
-        ) from exc
+    # Step 5: Generate a grounded answer only when
+    # sufficiently relevant context is available.
+    if not relevant_results:
+        answer = INSUFFICIENT_EVIDENCE_MESSAGE
+    else:
+        try:
+            answer = generate_answer(
+                question=question,
+                context=context,
+            )
+        except Exception as exc:
+            logger.exception("Answer generation failed")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Answer generation service is unavailable",
+            ) from exc
 
     # Step 6: Persist the assistant message and retrieved sources.
     message = add_assistant_message(
@@ -583,6 +610,7 @@ def document_to_summary(
         title=document.title,
         content_type=document.content_type,
         size_bytes=document.size_bytes,
+        department_id=document.department_id,
         permission_level=document.permission_level,
         creator=DocumentCreator(
             user_id=document.creator_id,
@@ -919,7 +947,7 @@ def delete_conversation_endpoint(
 )
 
 async def upload_document(
-    file: Annotated[UploadFile, File(description="PDF, Markdown, or plain text document")],
+    file: Annotated[UploadFile, File(description="PDF, Markdown, DOCX, or plain text document")],
     user: Annotated[AuthenticatedUser, Depends(require_upload_permission)],
     db: Annotated[Session, Depends(get_db)],
     department_id: Annotated[str, Form(min_length=1)],
@@ -929,12 +957,13 @@ async def upload_document(
         "application/pdf",
         "text/markdown",
         "text/plain",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     }
 
     if file.content_type not in supported_types:
         raise HTTPException(
             status_code=400,
-            detail="Only PDF, Markdown, and plain text files are supported",
+            detail="Only PDF, Markdown, DOCX, and plain text files are supported",
         )
 
     content = await file.read()
@@ -1002,6 +1031,11 @@ async def upload_document(
             department_id=department_id,
             permission_level=permission_level,
         )
+
+        if chunk_count == 0:
+            raise ValueError(
+                "Document contains no indexable content"
+            )
 
         indexing_completed = True
 
@@ -1256,6 +1290,8 @@ def get_document_chunk_preview(
             create_client(),
             document_id=document_id,
             chunk_id=chunk_id,
+            department_id=document.department_id,
+            permission_level=document.permission_level,
         )
     except Exception as exc:
         logger.exception("Citation preview retrieval failed")
@@ -1463,7 +1499,7 @@ def search(
 
     try:
         # Step 1: PostgreSQL determines which documents are searchable.
-        allowed_document_ids = list_searchable_document_ids(
+        authorized_documents = list_searchable_documents(
             db,
             clearance_level=user.clearance,
             department_id=user.department,
@@ -1472,7 +1508,7 @@ def search(
         )
 
         # Step 2: Search Qdrant only within the authorized documents.
-        if allowed_document_ids:
+        if authorized_documents:
             points = retrieve(
                 create_client(),
                 query=payload.query,
@@ -1482,7 +1518,7 @@ def search(
                 department_id=user.department,
                 is_executive=user.role == "admin",
                 department_filter=department_filter,
-                allowed_document_ids=allowed_document_ids,
+                authorized_documents=authorized_documents,
             )
         else:
             points = []
@@ -1548,7 +1584,7 @@ def search_debug_endpoint(
         # PostgreSQL determines which documents are searchable.
         auth_started = perf_counter()
 
-        allowed_document_ids = list_searchable_document_ids(
+        authorized_documents = list_searchable_documents(
             db,
             clearance_level=user.clearance,
             department_id=user.department,
@@ -1561,7 +1597,7 @@ def search_debug_endpoint(
         ) * 1000
 
         # Qdrant searches only the authorized document IDs.
-        if allowed_document_ids:
+        if authorized_documents:
             client = create_client()
             try:
                 candidates, stages, timings = retrieve_debug(
@@ -1574,7 +1610,7 @@ def search_debug_endpoint(
                     department_id=user.department,
                     is_executive=user.role == "admin",
                     department_filter=department_filter,
-                    allowed_document_ids=allowed_document_ids,
+                    authorized_documents=authorized_documents,
                 )
             finally:
                 client.close()

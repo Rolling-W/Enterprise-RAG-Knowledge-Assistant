@@ -6,6 +6,21 @@ import type { PreviewSelection } from "../types";
 import type { DocumentDetail } from "../api/contracts";
 import { Icon } from "./Icon";
 
+function documentFormatLabel(contentType: string): string {
+  switch (contentType) {
+    case "application/pdf":
+      return "PDF";
+    case "text/markdown":
+      return "Markdown";
+    case "text/plain":
+      return "TXT";
+    case "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+      return "DOCX";
+    default:
+      return contentType;
+  }
+}
+
 export function SourceDrawer({
   selection,
   onClose,
@@ -142,12 +157,14 @@ export function SourceDrawer({
           {document && (
             <>
               <div className="source-meta">
-                <span className="format-badge">{document.content_type}</span>
+                <span className="format-badge">{documentFormatLabel(document.content_type)}</span>
                 <span>Level {document.permission_level}</span>
               </div>
               <dl className="detail-fields">
                 <dt>Filename</dt>
                 <dd>{document.filename}</dd>
+                <dt>Department</dt>
+                <dd>{document.department_id}</dd>
                 <dt>Creator</dt>
                 <dd>{document.creator.display_name}</dd>
                 <dt>Created</dt>
@@ -183,7 +200,11 @@ export function SourceDrawer({
                 !document.preview &&
                   !chunkContent &&
                   !citation?.content && (
-                    <p>No document excerpt is available.</p>
+                    <p>
+                      {citation
+                        ? "No document excerpt is available."
+                        : "Search for relevant content to view source excerpts from this document."}
+                    </p>
                   )
               )}
             </>
