@@ -49,7 +49,9 @@ afterEach(() => {
   mock.reset();
   api.mode = "mock";
 });
-async function signIn(role?: "User" | "Admin") {
+async function signIn(
+  role?: "User" | "Admin" | "General Manager" | "Finance Manager",
+) {
   render(<App />);
   if (role) await userEvent.click(screen.getByRole("button", { name: role }));
   await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
@@ -69,6 +71,16 @@ async function documents() {
   await screen.findByText("Employee_Handbook.pdf");
 }
 describe("Sprint 4 frontend workflows", () => {
+  it("offers a Finance Manager demo account with department-scoped documents", async () => {
+    await signIn("Finance Manager");
+    await userEvent.click(
+      screen.getByRole("link", { name: "Browse documents" }),
+    );
+
+    expect(await screen.findByText("Finance_Expense_Policy.md")).toBeInTheDocument();
+    expect(screen.queryByText("Manager_Playbook.pdf")).not.toBeInTheDocument();
+  });
+
   it("paginates the document catalog and resets to the first page when filters change", async () => {
     await signIn("Admin");
     const token = (await vi.mocked(api.login).mock.results[0].value)

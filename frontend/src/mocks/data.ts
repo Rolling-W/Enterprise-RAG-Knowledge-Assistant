@@ -70,4 +70,17 @@ export const seedDocuments: KnowledgeDocument[] = [
     preview:
       "Leadership Strategy\n\nQuarterly priorities\n\nThe leadership team reviews strategic priorities at the beginning of each quarter. Department proposals should include a measurable outcome, a delivery owner, and a resource estimate.",
   },
+  {
+    document_id: "doc-finance",
+    filename: "Finance_Expense_Policy.md",
+    format: "Markdown",
+    size_bytes: 4200,
+    department: "Finance",
+    min_clearance: 2,
+    uploaded_at: "2026-09-24T11:00:00Z",
+    status: "ready",
+    description: "Expense and reimbursement procedures for the Finance department.",
+    preview:
+      "Finance Expense Policy\n\nExpense submissions\n\nEmployees must submit business expenses with an itemized receipt and a brief business purpose. Reimbursement requests are reviewed by the Finance department and require manager approval before payment.\n\nInvoices and budgets\n\nFinance maintains department budgets and reviews invoices for completeness before processing.",
+  },
 ];
