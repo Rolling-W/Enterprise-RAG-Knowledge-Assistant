@@ -122,6 +122,7 @@ export function createMockTransport(options: MockOptions = {}) {
       /onboard|first week|new employee|training|security|account/i,
     "doc-manager": /manager|review|one.to.one|performance/i,
     "doc-strategy": /strategy|leadership|quarter|priority|priorities/i,
+    "doc-finance": /expense|reimbursement|invoice|budget/i,
   };
   async function handler(
     path: string,
@@ -167,13 +168,19 @@ export function createMockTransport(options: MockOptions = {}) {
       const username = payload.username.trim().toLowerCase();
 
       const role =
-      username === "executive@enterprise.local"
-        ? "admin"
-        : username === "manager@enterprise.local"
-          ? "staff"
-          : "user";
+        username === "executive@enterprise.local"
+          ? "admin"
+          : username === "manager@enterprise.local" ||
+              username === "finance.manager@enterprise.local"
+            ? "staff"
+            : "user";
 
-      const department = role === "admin" ? "Executive" : "General";
+      const department =
+        role === "admin"
+          ? "Executive"
+          : username === "finance.manager@enterprise.local"
+            ? "Finance"
+            : "General";
 
       const clearance = role === "admin" ? 3 : role === "staff" ? 2 : 1;
 

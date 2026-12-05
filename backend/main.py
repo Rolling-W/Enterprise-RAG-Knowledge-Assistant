@@ -334,6 +334,7 @@ PRODUCT_ROLE_MAP = {
 DEMO_USERS = {
     "executive@enterprise.local": ("Executive", "Executive"),
     "manager@enterprise.local": ("Department Manager", "General"),
+    "finance.manager@enterprise.local": ("Department Manager", "Finance"),
 }
 
 app = FastAPI(

@@ -50,6 +50,9 @@ class TestRBACSecurity(unittest.TestCase):
             "staff": cls.environment.login(
                 "manager@enterprise.local"
             ),
+            "finance": cls.environment.login(
+                "finance.manager@enterprise.local"
+            ),
             "user": cls.environment.login(
                 "rbac-audit-user@enterprise.local"
             ),
@@ -132,14 +135,20 @@ class TestRBACSecurity(unittest.TestCase):
 
         clearance = {
             "staff": 2,
+            "finance": 2,
             "user": 1,
+        }[role]
+        departments = {
+            "staff": {"General", "Global"},
+            "finance": {"Finance", "Global"},
+            "user": {"General", "Global"},
         }[role]
 
         return {
             document["document_id"]
             for (department, level), document
             in self.documents.items()
-            if department in ("General", "Global")
+            if department in departments
             and level <= clearance
         }
 
@@ -248,6 +257,8 @@ class TestRBACSecurity(unittest.TestCase):
             ("staff", "General", 3),
             ("staff", "Finance", 1),
             ("staff", "Global", 1),
+            ("finance", "Finance", 2),
+            ("finance", "General", 1),
         )
 
         for role, department, level in cases:
@@ -505,14 +516,24 @@ class TestRBACSecurity(unittest.TestCase):
                         )
 
     def test_search_department_filter_boundaries(self):
-        for role in ("staff", "user"):
+        forbidden_filters = (
+            ("staff", "Finance"),
+            ("user", "Finance"),
+            ("finance", "General"),
+        )
+
+        for role, department in forbidden_filters:
             for mode in self.MODES:
-                with self.subTest(role=role, mode=mode):
+                with self.subTest(
+                    role=role,
+                    department=department,
+                    mode=mode,
+                ):
                     response = self.search_request(
                         role,
                         mode,
                         filters={
-                            "department": "Finance"
+                            "department": department
                         },
                     )
 
@@ -521,6 +542,35 @@ class TestRBACSecurity(unittest.TestCase):
                         403,
                         response.text,
                     )
+
+    def test_finance_manager_department_filter(self):
+        for mode in self.MODES:
+            with self.subTest(mode=mode):
+                response = self.search_request(
+                    "finance",
+                    mode,
+                    filters={"department": "Finance"},
+                )
+
+                self.assertEqual(
+                    response.status_code,
+                    200,
+                    response.text,
+                )
+
+                actual_ids = {
+                    result["document_id"]
+                    for result in response.json()["results"]
+                }
+                expected_ids = {
+                    self.documents[(department, level)]["document_id"]
+                    for department, level in (
+                        ("Finance", 1),
+                        ("Finance", 2),
+                    )
+                }
+
+                self.assertEqual(actual_ids, expected_ids)
 
     def test_conversation_cross_user_isolation(self):
         owner_headers = self.headers["user"]
@@ -566,7 +616,7 @@ class TestRBACSecurity(unittest.TestCase):
 
         # Neither managers nor executives may access
         # another user's private conversation.
-        for role in ("staff", "admin"):
+        for role in ("staff", "finance", "admin"):
             headers = self.headers[role]
 
             with self.subTest(role=role):
@@ -661,7 +711,7 @@ class TestRBACSecurity(unittest.TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_llm_context_authorization(self):
-        for role in ("user", "staff", "admin"):
+        for role in ("user", "staff", "finance", "admin"):
             with self.subTest(role=role):
                 headers = self.headers[role]
                 expected_ids = self.expected_document_ids(role)

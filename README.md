@@ -47,6 +47,20 @@ On Windows with Python 3.13, the PDF parser also requires explicitly installing
 The local Qdrant executable is available from the official Qdrant GitHub releases;
 Docker users can use the Compose setup below instead.
 
+### Department access-control demo
+
+The login page provides a **Finance Manager** demo account
+(`finance.manager@enterprise.local`, password `demo123`). It uses the existing
+Department Manager role with the Finance department assigned; it is not a new
+authorization role. Compare it with the General Manager account
+(`manager@enterprise.local`): each can access its own department and Global
+documents, but not the other department's documents.
+
+To demonstrate this with the live backend, sign in as Admin, upload
+`sample_data/finance_department_demo.md` to the Finance department at permission
+level 2, then sign in as Finance Manager and General Staff to compare visibility.
+The mock frontend includes a Finance document for the same walkthrough.
+
 `npm run dev` inside `frontend` starts only the frontend. The Python environment
 activation does not start the backend. Keep the frontend on port **5173**, which
 the backend allows for CORS; if it is occupied, use the existing page or stop the

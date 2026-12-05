@@ -40,8 +40,25 @@ describe("Sprint 4 mock contract", () => {
     "enforces clearance and department RBAC before %s retrieval",
     async (mode) => {
       const manager = await login("manager");
+      const financeManager = await login("finance.manager");
       const staff = await login("staff");
       const admin = await login("executive");
+
+      expect(financeManager.user).toMatchObject({
+        role: "staff",
+        department: "Finance",
+        clearance: 2,
+      });
+
+      const financeDocuments = await client.documents(
+        financeManager.access_token,
+      );
+      expect(
+        financeDocuments.items.map((item) => item.document_id),
+      ).toEqual(["doc-handbook", "doc-remote", "doc-finance"]);
+      await expect(
+        client.document("doc-manager", financeManager.access_token),
+      ).rejects.toMatchObject({ status: 404 });
 
       // Department Manager: General / Global, Level 1–2
       const managerDocuments = await client.documents(manager.access_token);
@@ -125,6 +142,18 @@ describe("Sprint 4 mock contract", () => {
         ),
       ).toBe(true);
 
+      const financeResults = await client.search(
+        "expense reimbursement",
+        financeManager.access_token,
+        { search_mode: mode },
+      );
+      expect(
+        financeResults.results.map((item) => item.document_id),
+      ).toContain("doc-finance");
+      expect(
+        financeResults.results.map((item) => item.document_id),
+      ).not.toContain("doc-manager");
+
       // Client filters must not bypass authorization.
       for (const token of [
         manager.access_token,
@@ -140,7 +169,7 @@ describe("Sprint 4 mock contract", () => {
       // Executive can access all departments and levels.
       expect(
         (await client.documents(admin.access_token)).total,
-      ).toBe(5);
+      ).toBe(6);
 
       expect(
         (await client.search("manager strategy", admin.access_token, {
@@ -205,7 +234,7 @@ describe("Sprint 4 mock contract", () => {
       sort_by: "permission_level",
       sort_order: "desc",
     });
-    expect(first).toMatchObject({ page: 1, page_size: 2, total: 5 });
+    expect(first).toMatchObject({ page: 1, page_size: 2, total: 6 });
     expect(first.items.map((item) => item.permission_level)).toEqual([3, 2]);
     expect(
       (await client.documents(access_token, { page: 2, page_size: 2 })).items,
