@@ -54,12 +54,12 @@ services:
       retries: 10
 
   backend:
-    build: ./backend
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     container_name: erag-backend
     ports:
       - "8000:8000"
-    volumes:
-      - ./sample_data:/app/sample_data:ro
     environment:
       - QDRANT_HOST=qdrant
       - QDRANT_PORT=6333
@@ -73,6 +73,13 @@ services:
       - LLM_TIMEOUT_SECONDS=${LLM_TIMEOUT_SECONDS:-30}
       - OPENAI_API_KEY=${OPENAI_API_KEY:-}
       - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4.1-mini}
+      - AZURE_AI_FOUNDRY_BASE_URL=${AZURE_AI_FOUNDRY_BASE_URL:-}
+      - AZURE_AI_FOUNDRY_API_KEY=${AZURE_AI_FOUNDRY_API_KEY:-}
+      - AZURE_AI_FOUNDRY_DEPLOYMENT=${AZURE_AI_FOUNDRY_DEPLOYMENT:-}
+      - AZURE_OPENAI_ENDPOINT=${AZURE_OPENAI_ENDPOINT:-}
+      - AZURE_OPENAI_API_KEY=${AZURE_OPENAI_API_KEY:-}
+      - AZURE_OPENAI_API_VERSION=${AZURE_OPENAI_API_VERSION:-2024-10-21}
+      - AZURE_OPENAI_DEPLOYMENT=${AZURE_OPENAI_DEPLOYMENT:-gpt-4o-mini}
     depends_on:
       qdrant:
         condition: service_started
@@ -83,10 +90,9 @@ services:
     build: ./frontend
     container_name: erag-frontend
     ports:
-      - "5173:5173"
+      - "5173:80"
     environment:
-      - VITE_API_BASE_URL=http://localhost:8000
-      - VITE_API_MODE=live
+      - BACKEND_URL=http://backend:8000
     depends_on:
       - backend
 
@@ -94,3 +100,4 @@ volumes:
   qdrant_storage:
   postgres_storage:
   ollama_storage:
+
