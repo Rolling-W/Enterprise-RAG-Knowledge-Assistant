@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -66,3 +67,64 @@ jobs:
 
       - name: Compile Python sources
         run: python -m compileall -q backend
+
+  deploy:
+    name: Deploy to Azure Container Apps
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs:
+      - frontend
+      - backend
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      AZURE_CONTAINER_APP: ${{ vars.AZURE_CONTAINER_APP }}
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZURE_ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
+      FRONTEND_CONTAINER_NAME: ${{ vars.FRONTEND_CONTAINER_NAME }}
+      BACKEND_CONTAINER_NAME: ${{ vars.BACKEND_CONTAINER_NAME }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Sign in to Azure with GitHub OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Build and push container images
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${AZURE_ACR_NAME:?Set the AZURE_ACR_NAME environment variable}"
+          registry="${AZURE_ACR_NAME}.azurecr.io"
+          tag="${GITHUB_SHA}"
+          az acr login --name "$AZURE_ACR_NAME"
+          docker build --file backend/Dockerfile --tag "$registry/erag-backend:$tag" .
+          docker build --file frontend/Dockerfile --tag "$registry/erag-frontend:$tag" frontend
+          docker push "$registry/erag-backend:$tag"
+          docker push "$registry/erag-frontend:$tag"
+
+      - name: Deploy backend and frontend containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${AZURE_CONTAINER_APP:?Set the AZURE_CONTAINER_APP environment variable}"
+          : "${AZURE_RESOURCE_GROUP:?Set the AZURE_RESOURCE_GROUP environment variable}"
+          : "${FRONTEND_CONTAINER_NAME:?Set the FRONTEND_CONTAINER_NAME environment variable}"
+          : "${BACKEND_CONTAINER_NAME:?Set the BACKEND_CONTAINER_NAME environment variable}"
+          registry="${AZURE_ACR_NAME}.azurecr.io"
+          tag="${GITHUB_SHA}"
+          az containerapp update \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --container-name "$BACKEND_CONTAINER_NAME" \
+            --image "$registry/erag-backend:$tag"
+          az containerapp update \
+            --name "$AZURE_CONTAINER_APP" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --container-name "$FRONTEND_CONTAINER_NAME" \
+            --set-env-vars BACKEND_URL=http://localhost:8000 \
+            --image "$registry/erag-frontend:$tag"
+
