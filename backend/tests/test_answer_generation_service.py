@@ -121,6 +121,140 @@ class AnswerGenerationServiceTests(unittest.TestCase):
         self.assertEqual(answer, "Employees receive 23 days.")
         self.assertEqual(openai_class.call_count, 2)
 
+    @patch.dict(
+        "os.environ",
+        {
+            "LLM_MODE": "cloud",
+            "AZURE_OPENAI_ENDPOINT": "https://example.openai.azure.com/",
+            "AZURE_OPENAI_API_KEY": "azure-key",
+            "AZURE_OPENAI_API_VERSION": "2024-10-21",
+            "AZURE_OPENAI_DEPLOYMENT": "demo-gpt4o-mini",
+        },
+        clear=True,
+    )
+    @patch("backend.services.answer_generation_service.AzureOpenAI")
+    def test_azure_openai_uses_configured_deployment(self, azure_openai_class):
+        response = MagicMock()
+        response.choices = [MagicMock()]
+        response.choices[0].message.content = "Employees receive 23 days."
+        client = MagicMock()
+        client.chat.completions.create.return_value = response
+        azure_openai_class.return_value = client
+
+        answer = answer_generation_service.generate_answer(
+            question=self.question,
+            context=self.context,
+        )
+
+        self.assertEqual(answer, "Employees receive 23 days.")
+        azure_openai_class.assert_called_once_with(
+            api_key="azure-key",
+            azure_endpoint="https://example.openai.azure.com/",
+            api_version="2024-10-21",
+            timeout=30.0,
+        )
+        client.chat.completions.create.assert_called_once()
+        self.assertEqual(
+            client.chat.completions.create.call_args.kwargs["model"],
+            "demo-gpt4o-mini",
+        )
+
+    @patch.dict(
+        "os.environ",
+        {
+            "LLM_MODE": "cloud",
+            "AZURE_AI_FOUNDRY_BASE_URL": (
+                "https://example.services.ai.azure.com/openai/v1/"
+            ),
+            "AZURE_AI_FOUNDRY_API_KEY": "foundry-key",
+            "AZURE_AI_FOUNDRY_DEPLOYMENT": "foundry-deployment",
+        },
+        clear=True,
+    )
+    @patch("backend.services.answer_generation_service.OpenAI")
+    def test_foundry_uses_openai_compatible_api(self, openai_class):
+        response = MagicMock()
+        response.choices = [MagicMock()]
+        response.choices[0].message.content = "Employees receive 23 days."
+        client = MagicMock()
+        client.chat.completions.create.return_value = response
+        openai_class.return_value = client
+
+        answer = answer_generation_service.generate_answer(
+            question=self.question,
+            context=self.context,
+        )
+
+        self.assertEqual(answer, "Employees receive 23 days.")
+        openai_class.assert_called_once_with(
+            api_key="foundry-key",
+            base_url="https://example.services.ai.azure.com/openai/v1/",
+            timeout=30.0,
+        )
+        self.assertEqual(
+            client.chat.completions.create.call_args.kwargs["model"],
+            "foundry-deployment",
+        )
+
+    @patch.dict(
+        "os.environ",
+        {
+            "LLM_MODE": "cloud",
+            "AZURE_AI_FOUNDRY_BASE_URL": (
+                "https://example.services.ai.azure.com/openai/v1/"
+            ),
+        },
+        clear=True,
+    )
+    @patch("backend.services.answer_generation_service.OpenAI")
+    def test_foundry_requires_api_key(self, openai_class):
+        with self.assertRaisesRegex(RuntimeError, "AZURE_AI_FOUNDRY_API_KEY"):
+            answer_generation_service.generate_answer(
+                question=self.question,
+                context=self.context,
+            )
+        openai_class.assert_not_called()
+
+    @patch.dict(
+        "os.environ",
+        {
+            "LLM_MODE": "cloud",
+            "AZURE_AI_FOUNDRY_BASE_URL": (
+                "https://example.services.ai.azure.com/openai/v1/"
+            ),
+            "AZURE_AI_FOUNDRY_API_KEY": "foundry-key",
+        },
+        clear=True,
+    )
+    @patch("backend.services.answer_generation_service.OpenAI")
+    def test_foundry_requires_deployment_name(self, openai_class):
+        with self.assertRaisesRegex(
+            RuntimeError,
+            "AZURE_AI_FOUNDRY_DEPLOYMENT",
+        ):
+            answer_generation_service.generate_answer(
+                question=self.question,
+                context=self.context,
+            )
+        openai_class.assert_not_called()
+
+    @patch.dict(
+        "os.environ",
+        {
+            "LLM_MODE": "cloud",
+            "AZURE_OPENAI_ENDPOINT": "https://example.openai.azure.com/",
+        },
+        clear=True,
+    )
+    @patch("backend.services.answer_generation_service.AzureOpenAI")
+    def test_azure_openai_requires_api_key(self, azure_openai_class):
+        with self.assertRaisesRegex(RuntimeError, "AZURE_OPENAI_API_KEY"):
+            answer_generation_service.generate_answer(
+                question=self.question,
+                context=self.context,
+            )
+        azure_openai_class.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
