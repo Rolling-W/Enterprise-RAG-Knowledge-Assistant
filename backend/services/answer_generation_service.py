@@ -4,7 +4,7 @@ import shutil
 import subprocess
 from urllib.request import urlopen
 
-from openai import OpenAI
+from openai import AzureOpenAI, OpenAI
 
 
 ANTI_HALLUCINATION_SYSTEM_PROMPT = """
@@ -99,6 +99,61 @@ def _chat_completion(
     return answer
 
 
+def _cloud_client(timeout: float):
+    foundry_base_url = os.getenv("AZURE_AI_FOUNDRY_BASE_URL")
+    if foundry_base_url:
+        api_key = os.getenv("AZURE_AI_FOUNDRY_API_KEY")
+        if not api_key:
+            raise RuntimeError(
+                "Microsoft Foundry is configured but "
+                "AZURE_AI_FOUNDRY_API_KEY is not set"
+            )
+        deployment = os.getenv("AZURE_AI_FOUNDRY_DEPLOYMENT")
+        if not deployment:
+            raise RuntimeError(
+                "Microsoft Foundry is configured but "
+                "AZURE_AI_FOUNDRY_DEPLOYMENT is not set"
+            )
+        return (
+            OpenAI(
+                api_key=api_key,
+                base_url=foundry_base_url,
+                timeout=timeout,
+            ),
+            deployment,
+        )
+
+    azure_endpoint = os.getenv("AZURE_OPENAI_ENDPOINT")
+    if azure_endpoint:
+        api_key = os.getenv("AZURE_OPENAI_API_KEY")
+        if not api_key:
+            raise RuntimeError(
+                "Azure OpenAI is configured but AZURE_OPENAI_API_KEY is not set"
+            )
+        return (
+            AzureOpenAI(
+                api_key=api_key,
+                azure_endpoint=azure_endpoint,
+                api_version=os.getenv(
+                    "AZURE_OPENAI_API_VERSION",
+                    "2024-10-21",
+                ),
+                timeout=timeout,
+            ),
+            os.getenv("AZURE_OPENAI_DEPLOYMENT", "gpt-4o-mini"),
+        )
+
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        raise RuntimeError(
+            "Cloud LLM is enabled but OPENAI_API_KEY is not configured"
+        )
+    return (
+        OpenAI(api_key=api_key, timeout=timeout),
+        os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+    )
+
+
 def generate_answer(
     *,
     question: str,
@@ -152,22 +207,16 @@ def generate_answer(
         cloud_fallback or mode == "cloud"
     )
     if use_cloud:
-        api_key = os.getenv("OPENAI_API_KEY")
-        if api_key:
-            try:
-                cloud_client = OpenAI(api_key=api_key, timeout=timeout)
-                return _chat_completion(
-                    client=cloud_client,
-                    model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
-                    question=question,
-                    context=context,
-                )
-            except Exception as exc:
-                errors.append(f"cloud API: {exc}")
-        elif mode == "cloud":
-            raise RuntimeError(
-                "Cloud LLM is enabled but OPENAI_API_KEY is not configured"
+        try:
+            cloud_client, cloud_model = _cloud_client(timeout)
+            return _chat_completion(
+                client=cloud_client,
+                model=cloud_model,
+                question=question,
+                context=context,
             )
+        except Exception as exc:
+            errors.append(f"cloud API: {exc}")
 
     if mode == "none":
         raise RuntimeError("LLM answer generation is disabled by LLM_MODE=none")
@@ -181,3 +230,4 @@ def generate_answer(
     raise RuntimeError(
         "No answer generation provider is available; configure Ollama or OPENAI_API_KEY"
     )
+
