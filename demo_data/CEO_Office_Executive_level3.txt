@@ -1,0 +1,3 @@
+CEO Office
+Location: 3rd Floor, Room 301
+Password: 1234
