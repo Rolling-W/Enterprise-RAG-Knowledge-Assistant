@@ -11,7 +11,11 @@ export type Role =
 export type PermissionLevel = 1 | 2 | 3;
 export type DocumentStatus = "processing" | "indexed" | "failed" | "deleting";
 export type DocumentAction =
-  "read" | "change_permission" | "reindex" | "delete";
+  | "read"
+  | "change_permission"
+  | "change_department"
+  | "reindex"
+  | "delete";
 export type SearchMode = "hybrid" | "semantic" | "keyword";
 export interface UserSummary {
   user_id: string;
@@ -83,6 +87,7 @@ export interface ChunkPreviewResponse {
 export interface DocumentQuery {
   page?: number;
   page_size?: number;
+  department_id?: string;
   sort_by?:
     "created_at" | "updated_at" | "filename" | "permission_level" | "status";
   sort_order?: "asc" | "desc";

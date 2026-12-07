@@ -245,6 +245,85 @@ def update_document_permission(
     )
 
 
+def update_document_department(
+    client: QdrantClient,
+    *,
+    document_id: str,
+    department_id: str,
+) -> None:
+    """Update the department scope of all Qdrant chunks for a document."""
+
+    if not document_id:
+        raise ValueError("document_id cannot be empty")
+    if not department_id or not department_id.strip():
+        raise ValueError("department_id cannot be empty")
+
+    client.set_payload(
+        collection_name=COLLECTION_NAME,
+        payload={"department_id": department_id},
+        points=models.FilterSelector(
+            filter=models.Filter(
+                must=[
+                    models.FieldCondition(
+                        key="document_id",
+                        match=models.MatchValue(value=document_id),
+                    )
+                ]
+            )
+        ),
+        wait=True,
+    )
+
+
+def verify_document_department(
+    client: QdrantClient,
+    *,
+    document_id: str,
+    department_id: str,
+) -> int:
+    """Verify all indexed chunks have the expected department scope."""
+
+    if not document_id:
+        raise ValueError("document_id cannot be empty")
+    if not department_id or not department_id.strip():
+        raise ValueError("department_id cannot be empty")
+
+    document_filter = models.Filter(
+        must=[
+            models.FieldCondition(
+                key="document_id",
+                match=models.MatchValue(value=document_id),
+            )
+        ]
+    )
+    verified_count = 0
+    offset = None
+
+    while True:
+        points, next_offset = client.scroll(
+            collection_name=COLLECTION_NAME,
+            scroll_filter=document_filter,
+            limit=100,
+            offset=offset,
+            with_payload=True,
+            with_vectors=False,
+        )
+        for point in points:
+            if (point.payload or {}).get("department_id") != department_id:
+                raise RuntimeError(
+                    f"Department mismatch for document {document_id}"
+                )
+            verified_count += 1
+        if next_offset is None:
+            break
+        offset = next_offset
+
+    if verified_count == 0:
+        raise RuntimeError(f"No indexed chunks found for document {document_id}")
+
+    return verified_count
+
+
 def verify_document_permission(
     client: QdrantClient,
     *,
@@ -309,6 +388,7 @@ def _build_retrieval_filter(
     clearance_level: int,
     department_id: str,
     is_executive: bool,
+    visible_departments: set[str] | None,
     department_filter: str | None,
     authorized_documents: dict[str, tuple[str, int]],
 ) -> models.Filter:
@@ -318,6 +398,7 @@ def _build_retrieval_filter(
         clearance_level=clearance_level,
         department_id=department_id,
         is_executive=is_executive,
+        visible_departments=visible_departments,
     )
 
     if department_filter:
@@ -348,6 +429,7 @@ def search(
     clearance_level: int,
     department_id: str,
     is_executive: bool,
+    visible_departments: set[str] | None = None,
     department_filter: str | None = None,
     authorized_documents: dict[str, tuple[str, int]] | None = None,
     enable_rerank: bool = True,
@@ -368,6 +450,7 @@ def search(
         clearance_level=clearance_level,
         department_id=department_id,
         is_executive=is_executive,
+        visible_departments=visible_departments,
         department_filter=department_filter,
         authorized_documents=authorized_documents,
     )
@@ -492,6 +575,7 @@ def search_debug(
     clearance_level: int,
     department_id: str,
     is_executive: bool,
+    visible_departments: set[str] | None = None,
     department_filter: str | None = None,
     authorized_documents: dict[str, tuple[str, int]] | None = None,
 ) -> tuple[list[dict], list[str], dict[str, float]]:
@@ -520,6 +604,7 @@ def search_debug(
         clearance_level=clearance_level,
         department_id=department_id,
         is_executive=is_executive,
+        visible_departments=visible_departments,
         department_filter=department_filter,
         authorized_documents=authorized_documents,
     )

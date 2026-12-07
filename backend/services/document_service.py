@@ -196,12 +196,126 @@ def finish_document_permission_update(
         raise
 
 
+def claim_document_for_department_update(
+    db: Session,
+    *,
+    document_id: str,
+) -> bool:
+    """Atomically hide an indexed document while its department is updated."""
+
+    if not document_id:
+        raise ValueError("document_id cannot be empty")
+
+    try:
+        statement = (
+            update(Document)
+            .where(
+                Document.document_id == document_id,
+                Document.status == "indexed",
+                Document.permission_update_target.is_(None),
+            )
+            .values(status="processing")
+            .returning(Document.document_id)
+        )
+        updated_id = db.scalar(statement)
+        if updated_id is None:
+            db.rollback()
+            return False
+        db.commit()
+        return True
+    except Exception:
+        db.rollback()
+        raise
+
+
+def finish_document_department_update(
+    db: Session,
+    *,
+    document_id: str,
+    expected_department_id: str,
+    new_department_id: str,
+) -> Document | None:
+    """Set the authoritative department and restore document visibility."""
+
+    if not document_id or not expected_department_id or not new_department_id:
+        raise ValueError("Document and department identifiers are required")
+
+    try:
+        statement = (
+            update(Document)
+            .where(
+                Document.document_id == document_id,
+                Document.status == "processing",
+                Document.department_id == expected_department_id,
+                Document.permission_update_target.is_(None),
+            )
+            .values(
+                department_id=new_department_id,
+                status="indexed",
+                updated_at=func.now(),
+            )
+            .returning(Document.document_id)
+        )
+        updated_id = db.scalar(statement)
+        if updated_id is None:
+            db.rollback()
+            return None
+
+        db.commit()
+        document = db.get(Document, document_id)
+        if document is not None:
+            db.refresh(document)
+        return document
+    except Exception:
+        db.rollback()
+        raise
+
+
+def restore_document_after_department_update(
+    db: Session,
+    *,
+    document_id: str,
+    department_id: str,
+) -> Document | None:
+    """Restore search visibility after the original index state is verified."""
+
+    if not document_id or not department_id:
+        raise ValueError("Document and department identifiers are required")
+
+    try:
+        statement = (
+            update(Document)
+            .where(
+                Document.document_id == document_id,
+                Document.status == "processing",
+                Document.department_id == department_id,
+                Document.permission_update_target.is_(None),
+            )
+            .values(status="indexed")
+            .returning(Document.document_id)
+        )
+        updated_id = db.scalar(statement)
+        if updated_id is None:
+            db.rollback()
+            return None
+
+        db.commit()
+        document = db.get(Document, document_id)
+        if document is not None:
+            db.refresh(document)
+        return document
+    except Exception:
+        db.rollback()
+        raise
+
+
 def list_searchable_documents(
     db: Session,
     *,
     clearance_level: int,
     department_id: str,
     is_admin: bool = False,
+    visible_departments: set[str] | None = None,
     department_filter: str | None = None,
 ) -> dict[str, tuple[str, int]]:
     """
@@ -229,12 +343,8 @@ def list_searchable_documents(
     )
 
     if not is_admin:
-        query = query.where(
-            or_(
-                Document.department_id == department_id,
-                Document.department_id == "Global",
-            )
-        )
+        department_scope = visible_departments or {department_id, "Global"}
+        query = query.where(Document.department_id.in_(department_scope))
 
     if department_filter:
         query = query.where(
@@ -270,6 +380,7 @@ def list_searchable_document_ids(
     clearance_level: int,
     department_id: str,
     is_admin: bool = False,
+    visible_departments: set[str] | None = None,
     department_filter: str | None = None,
 ) -> list[str]:
     """Return IDs using the shared SQL authorization policy."""
@@ -280,6 +391,7 @@ def list_searchable_document_ids(
             clearance_level=clearance_level,
             department_id=department_id,
             is_admin=is_admin,
+            visible_departments=visible_departments,
             department_filter=department_filter,
         )
     )
@@ -291,11 +403,13 @@ def list_documents(
     clearance_level: int,
     department_id: str,
     is_admin: bool = False,
+    visible_departments: set[str] | None = None,
     page: int = 1,
     page_size: int = 20,
     sort_by: str = "created_at",
     sort_order: str = "desc",
     permission_level: int | None = None,
+    department_filter: str | None = None,
     creator_id: str | None = None,
     status: str | None = None,
     q: str | None = None,
@@ -335,17 +449,18 @@ def list_documents(
     )
 
     if not is_admin:
+        department_scope = visible_departments or {department_id, "Global"}
         query = query.where(
-            or_(
-                Document.department_id == department_id,
-                Document.department_id == "Global",
-            ),
+            Document.department_id.in_(department_scope),
             # Hide documents undergoing permission changes.
             Document.permission_update_target.is_(None),
         )
 
     if permission_level is not None:
         query = query.where(Document.permission_level == permission_level)
+
+    if department_filter is not None:
+        query = query.where(Document.department_id == department_filter)
 
     if creator_id is not None:
         query = query.where(Document.creator_id == creator_id)

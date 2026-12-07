@@ -160,6 +160,15 @@ export function createApiClient(options: ClientOptions) {
         },
         token,
       ),
+    changeDepartment: (id: string, department_id: string, token: string) =>
+      request<DocumentSummary>(
+        `/api/v1/documents/${encodeURIComponent(id)}/department`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ department_id }),
+        },
+        token,
+      ),
     reindexDocument: (id: string, token: string) =>
       request<{ document_id: string; status: "processing" }>(
         `/api/v1/documents/${encodeURIComponent(id)}/reindex`,

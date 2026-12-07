@@ -34,6 +34,7 @@ const ADMIN_DEPARTMENTS = [
   "Sales",
   "Marketing",
 ];
+const FINANCE_MANAGER_USERNAME = "finance.manager@enterprise.local";
 export function DocumentsPage() {
   const { session } = useAuth();
   const token = session!.access_token;
@@ -57,6 +58,7 @@ export function DocumentsPage() {
     action: DocumentAction;
   } | null>(null);
   const [level, setLevel] = useState<PermissionLevel>(1);
+  const [department, setDepartment] = useState("Global");
   const [saving, setSaving] = useState(false);
   const [operationError, setOperationError] = useState("");
   const inFlight = useRef(false);
@@ -140,12 +142,16 @@ export function DocumentsPage() {
         await api.reindexDocument(document.document_id, token);
       if (action === "change_permission")
         await api.changePermission(document.document_id, level, token);
+      if (action === "change_department")
+        await api.changeDepartment(document.document_id, department, token);
       setNotice(
         action === "delete"
           ? "Document deleted."
           : action === "reindex"
             ? "Re-indexing started."
-            : "Document permission updated.",
+            : action === "change_permission"
+              ? "Document permission updated."
+              : "Document department updated.",
       );
       setOperation(null);
       setSelection(null);
@@ -239,18 +245,24 @@ export function DocumentsPage() {
             </select>
           </label>
           <label>
-            Status
+            Department
             <select
-              value={params.status ?? ""}
+              value={params.department_id ?? ""}
               onChange={(event) =>
-                filter(
-                  "status",
-                  (event.target.value as DocumentQuery["status"]) || undefined,
-                )
+                filter("department_id", event.target.value || undefined)
               }
             >
-              <option value="">All statuses</option>
-              {["processing", "indexed", "failed", "deleting"].map((item) => (
+              <option value="">All departments</option>
+              {(role === "admin"
+                ? ADMIN_DEPARTMENTS
+                : [
+                    "Global",
+                    session!.user.department,
+                    ...(session!.user.username === FINANCE_MANAGER_USERNAME
+                      ? ["General"]
+                      : []),
+                  ]
+              ).map((item) => (
                 <option key={item} value={item}>
                   {item}
                 </option>
@@ -377,6 +389,8 @@ export function DocumentsPage() {
                             ? "Details"
                             : action === "change_permission"
                               ? "Change permission"
+                              : action === "change_department"
+                                ? "Change department"
                               : action === "reindex"
                                 ? "Re-index"
                                 : "Delete";
@@ -394,6 +408,7 @@ export function DocumentsPage() {
                               else {
                                 setOperation({ document, action });
                                 setLevel(document.permission_level);
+                                setDepartment(document.department_id);
                                 setOperationError("");
                               }
                             }}
@@ -414,7 +429,7 @@ export function DocumentsPage() {
             <h3>
               {query ||
               params.creator_id ||
-              params.status ||
+              params.department_id ||
               params.permission_level
                 ? "No matching documents"
                 : "No documents yet"}
@@ -479,7 +494,9 @@ export function DocumentsPage() {
               ? "Delete document?"
               : operation.action === "reindex"
                 ? "Re-index document?"
-                : "Change document permission"
+                : operation.action === "change_department"
+                  ? "Change document department"
+                  : "Change document permission"
           }
           onClose={closeOperation}
           busy={saving}
@@ -503,6 +520,21 @@ export function DocumentsPage() {
                 {[1, 2, 3].map((item) => (
                   <option key={item} value={item}>
                     Level {item}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : operation.action === "change_department" ? (
+            <label>
+              New department
+              <select
+                value={department}
+                disabled={saving}
+                onChange={(event) => setDepartment(event.target.value)}
+              >
+                {ADMIN_DEPARTMENTS.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
                   </option>
                 ))}
               </select>

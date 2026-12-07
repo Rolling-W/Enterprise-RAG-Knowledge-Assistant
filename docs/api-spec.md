@@ -135,6 +135,15 @@ updates `updated_at`, and returns the document summary. If index metadata
 cannot be updated consistently, fail closed and report an error rather than
 returning a partially successful response.
 
+### `PATCH /api/v1/documents/{document_id}/department`
+
+Admin only. Request: `{"department_id":"Finance"}`. The department must be
+one of the server-supported department IDs. The API updates the catalog and
+all indexed chunk payloads as one logical operation, temporarily excluding
+the document from retrieval while the update is in progress. If index metadata
+cannot be updated consistently, the operation fails and attempts to restore
+the original department. The response is the updated document summary.
+
 ### `POST /api/v1/documents/{document_id}/reindex` — implemented on main; conformance pending
 
 Admin only. Rebuilds chunks/vector records using the catalog's current

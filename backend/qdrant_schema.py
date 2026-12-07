@@ -28,7 +28,11 @@ PAYLOAD_SCHEMA = {
 
 
 def access_filter(
-    *, clearance_level: int, department_id: str, is_executive: bool = False
+    *,
+    clearance_level: int,
+    department_id: str,
+    is_executive: bool = False,
+    visible_departments: set[str] | None = None,
 ) -> models.Filter:
     """Return the payload filter that must run before vector search/ranking."""
     clearance_condition = models.FieldCondition(
@@ -41,17 +45,15 @@ def access_filter(
     if is_executive:
         return models.Filter(must=[clearance_condition])
 
+    department_scope = visible_departments or {department_id, "Global"}
     return models.Filter(
         must=[clearance_condition],
         should=[
             models.FieldCondition(
                 key="department_id",
-                match=models.MatchValue(value=department_id),
-            ),
-            models.FieldCondition(
-                key="department_id",
-                match=models.MatchValue(value="Global"),
-            ),
+                match=models.MatchValue(value=visible_department),
+            )
+            for visible_department in sorted(department_scope)
         ],
     )
 
