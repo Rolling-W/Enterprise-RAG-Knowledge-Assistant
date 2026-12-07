@@ -55,10 +55,17 @@ describe("Sprint 4 mock contract", () => {
       );
       expect(
         financeDocuments.items.map((item) => item.document_id),
-      ).toEqual(["doc-handbook", "doc-remote", "doc-finance"]);
-      await expect(
-        client.document("doc-manager", financeManager.access_token),
-      ).rejects.toMatchObject({ status: 404 });
+      ).toEqual([
+        "doc-handbook",
+        "doc-remote",
+        "doc-onboarding",
+        "doc-manager",
+        "doc-finance",
+      ]);
+      expect(
+        (await client.document("doc-manager", financeManager.access_token))
+          .permission_level,
+      ).toBe(2);
 
       // Department Manager: General / Global, Level 1–2
       const managerDocuments = await client.documents(manager.access_token);
@@ -143,16 +150,16 @@ describe("Sprint 4 mock contract", () => {
       ).toBe(true);
 
       const financeResults = await client.search(
-        "expense reimbursement",
+        "manager leave requests",
         financeManager.access_token,
         { search_mode: mode },
       );
       expect(
         financeResults.results.map((item) => item.document_id),
-      ).toContain("doc-finance");
+      ).toContain("doc-manager");
       expect(
         financeResults.results.map((item) => item.document_id),
-      ).not.toContain("doc-manager");
+      ).not.toContain("doc-strategy");
 
       // Client filters must not bypass authorization.
       for (const token of [
