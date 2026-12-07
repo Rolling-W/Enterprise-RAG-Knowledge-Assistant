@@ -4,7 +4,8 @@ import { Icon } from "../components/Icon";
 
 const accounts = [
   { role: "User", email: "staff@enterprise.local" },
-  { role: "Staff", email: "manager@enterprise.local" },
+  { role: "General Manager", email: "manager@enterprise.local" },
+  { role: "Finance Manager", email: "finance.manager@enterprise.local" },
   { role: "Admin", email: "executive@enterprise.local" },
 ];
 

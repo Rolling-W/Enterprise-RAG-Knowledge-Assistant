@@ -8,7 +8,7 @@ Enterprise RAG Knowledge Assistant ingests internal PDF, Markdown, and text docu
 - Backend: Python 3.11, FastAPI
 - Databases: PostgreSQL, Qdrant
 - Retrieval: vector search and BM25 hybrid retrieval
-- Answer generation: Ollama or OpenAI API
+- Answer generation: Ollama, OpenAI API, Azure OpenAI, or Microsoft Foundry
 - Deployment: Docker Compose
 
 ## Services and Ports
@@ -46,6 +46,20 @@ On Windows with Python 3.13, the PDF parser also requires explicitly installing
 `unstructured-inference` into `.venv` if it was omitted by `unstructured[pdf]`.
 The local Qdrant executable is available from the official Qdrant GitHub releases;
 Docker users can use the Compose setup below instead.
+
+### Department access-control demo
+
+The login page provides a **Finance Manager** demo account
+(`finance.manager@enterprise.local`, password `demo123`). It uses the existing
+Department Manager role with the Finance department assigned; it is not a new
+authorization role. Compare it with the General Manager account
+(`manager@enterprise.local`): each can access its own department and Global
+documents, but not the other department's documents.
+
+To demonstrate this with the live backend, sign in as Admin, upload
+`sample_data/finance_department_demo.md` to the Finance department at permission
+level 2, then sign in as Finance Manager and General Staff to compare visibility.
+The mock frontend includes a Finance document for the same walkthrough.
 
 `npm run dev` inside `frontend` starts only the frontend. The Python environment
 activation does not start the backend. Keep the frontend on port **5173**, which
@@ -90,6 +104,17 @@ OPENAI_API_KEY=YOUR_OPENAI_API_KEY
 OPENAI_MODEL=gpt-4.1-mini
 LLM_TIMEOUT_SECONDS=30
 ```
+
+For Azure OpenAI, set `LLM_MODE=cloud`, `AZURE_OPENAI_ENDPOINT`,
+`AZURE_OPENAI_API_KEY`, and `AZURE_OPENAI_DEPLOYMENT`. The Docker frontend
+serves a production build and proxies `/api` requests to the backend.
+
+For other Microsoft Foundry models, set `LLM_MODE=cloud`,
+`AZURE_AI_FOUNDRY_BASE_URL` to the resource's OpenAI-compatible
+`/openai/v1/` endpoint, `AZURE_AI_FOUNDRY_API_KEY`, and
+`AZURE_AI_FOUNDRY_DEPLOYMENT` to the model deployment name. This calls the
+hosted model API; it does not deploy model weights. A usable endpoint and
+deployment must already be available in Foundry.
 
 ### 3. Start with local Ollama
 
@@ -301,3 +326,4 @@ docker compose --profile local-llm up -d --build
 - Ruolin Wang: Project Manager and Lead Architect
 - Yen-Jui (Ray) Liang: Backend and RAG AI Engineer
 - Yunting Ma: Full-Stack and Frontend Lead Engineer
+
