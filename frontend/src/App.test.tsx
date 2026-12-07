@@ -71,14 +71,15 @@ async function documents() {
   await screen.findByText("Employee_Handbook.pdf");
 }
 describe("Sprint 4 frontend workflows", () => {
-  it("offers a Finance Manager demo account with department-scoped documents", async () => {
+  it("offers a Finance Manager demo account with Finance and General documents", async () => {
     await signIn("Finance Manager");
     await userEvent.click(
       screen.getByRole("link", { name: "Browse documents" }),
     );
 
     expect(await screen.findByText("Finance_Expense_Policy.md")).toBeInTheDocument();
-    expect(screen.queryByText("Manager_Playbook.pdf")).not.toBeInTheDocument();
+    expect(await screen.findByText("Onboarding_Guide.pdf")).toBeInTheDocument();
+    expect(await screen.findByText("Manager_Playbook.pdf")).toBeInTheDocument();
   });
 
   it("paginates the document catalog and resets to the first page when filters change", async () => {

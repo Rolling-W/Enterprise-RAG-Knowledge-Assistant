@@ -140,7 +140,7 @@ class TestRBACSecurity(unittest.TestCase):
         }[role]
         departments = {
             "staff": {"General", "Global"},
-            "finance": {"Finance", "Global"},
+            "finance": {"Finance", "General", "Global"},
             "user": {"General", "Global"},
         }[role]
 
@@ -519,7 +519,6 @@ class TestRBACSecurity(unittest.TestCase):
         forbidden_filters = (
             ("staff", "Finance"),
             ("user", "Finance"),
-            ("finance", "General"),
         )
 
         for role, department in forbidden_filters:
