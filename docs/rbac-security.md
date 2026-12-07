@@ -46,10 +46,10 @@ Document listing, metadata, details, search results, and citation content all
 use the same effective visibility rule; a metadata-only response does not
 bypass either access dimension.
 
-Only `admin` may change a document's permission level, re-index or delete a
-document, or inspect per-candidate scoring diagnostics. `staff` and `user`
-cannot gain higher clearance by submitting a role, clearance, permission, or
-department value in a request.
+Only `admin` may change a document's permission level or department, re-index
+or delete a document, or inspect per-candidate scoring diagnostics. `staff`
+and `user` cannot gain higher clearance by submitting a role, clearance,
+permission, or department value in a request.
 
 ## Department visibility
 
@@ -57,7 +57,9 @@ The existing demo rule is retained until the team explicitly changes it:
 
 - `admin` may read documents from every department.
 - `staff` and `user` may read documents assigned to their own department or
-  the `Global` department, subject to their clearance level.
+  the `Global` department, subject to their clearance level. The demo Finance
+  Manager (`finance.manager@enterprise.local`) may also read `General`
+  department documents.
 - Department filters may narrow the caller's authorized results; they may
   never widen them.
 - A document's department must be assigned explicitly and consistently in
@@ -110,9 +112,11 @@ department assignment or sharing policy require explicit team agreement.
 - Store `permission_level` and `department_id` in the document catalog and
   copy both to every indexed chunk. Missing or inconsistent metadata fails
   closed until the document is repaired or re-indexed.
-- Only `admin` may assign permission levels 2 or 3, change a level, re-index,
-  delete, or inspect scoring diagnostics. `staff` uploads are limited to
-  level 1; `user` cannot upload.
+- Only `admin` may assign permission levels 2 or 3, change a level or a
+  document department, re-index, delete, or inspect scoring diagnostics.
+  Department changes use the server-side allowlist and update both catalog
+  metadata and every indexed chunk. `staff` uploads are limited to level 1;
+  `user` cannot upload.
 - A deletion is complete only when catalog metadata, source content, vectors,
   and related search-index records are removed. Partial failure must be
   visible and retryable, never reported as success.
@@ -219,6 +223,18 @@ permission metadata.
 If rollback also fails, the document remains in a non-searchable processing
 state with a pending permission update. Its content remains unavailable
 until the inconsistency is resolved.
+
+### Department changes
+
+A document is temporarily excluded from retrieval while its department is
+being changed. The update is admin-only and accepts only department IDs from
+the server-side allowlist.
+
+Successful department changes require consistent department metadata across
+the catalog and all indexed chunks. If the vector update fails, the backend
+attempts to restore the original department metadata. If rollback also fails,
+the document remains in a non-searchable processing state until repaired or
+re-indexed.
 
 ### Reindexing
 

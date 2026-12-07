@@ -85,7 +85,7 @@ The architecture branch updates the public search DTO. The RAG branch adds parsi
 | `POST /api/v1/auth/logout` | Mock-only session revocation; live logout is local |
 | Chat generation/streaming | No agreed endpoint; frontend currently displays retrieved excerpts |
 
-The backend login response does not contain `name` or `permissions`. The UI uses the username's local part as a display name and derives control visibility from the documented role matrix. This never grants server-side permissions. Executive includes read, upload and manage permissions in the display model, though no management UI is added in this sprint.
+The backend login response does not contain `name` or `permissions`. The UI uses the username's local part as a display name and derives control visibility from the documented role matrix. This never grants server-side permissions. Executive includes read, upload and manage permissions in the display model. The document library exposes department and permission changes only when the server includes those actions; the backend remains authoritative.
 
 The reference search result uses `department_id` and `clearance_level`, whereas RAG's internal `DocumentChunk` still uses `department` and `min_clearance`. Frontend follows the public API shape; internal model mapping remains backend work. Main's old `doc_id` search response is not the reference contract for live mode.
 

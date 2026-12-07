@@ -1,4 +1,5 @@
 import type {
+  DocumentAction,
   DocumentDetail,
   DocumentSummary,
   PermissionLevel,
@@ -75,24 +76,31 @@ export function createMockTransport(options: MockOptions = {}) {
     }
 
     const department = documentDepartments.get(document.document_id);
+    const visibleDepartments = new Set([user.department, "Global"]);
+    if (user.username === "finance.manager@enterprise.local")
+      visibleDepartments.add("General");
 
     return (
       document.permission_level <= (user.clearance ?? 0) &&
-      (department === "Global" || department === user.department)
+      visibleDepartments.has(department ?? "")
     );
   };
   const view = (
     document: DocumentDetail,
     user: UserSummary,
-  ): DocumentDetail => ({
-    ...document,
-    available_actions:
-      productRole(user.role) === "admin"
-        ? document.status === "processing" || document.status === "deleting"
-          ? ["read"]
-          : ["read", "change_permission", "reindex", "delete"]
-        : ["read"],
-  });
+  ): DocumentDetail => {
+    const actions: DocumentAction[] = [];
+    if (document.status === "indexed") actions.push("read");
+    if (productRole(user.role) !== "admin")
+      return { ...document, available_actions: actions };
+    if (document.status === "indexed")
+      actions.push("change_permission", "change_department");
+    if (["indexed", "failed"].includes(document.status))
+      actions.push("reindex");
+    if (["indexed", "failed", "deleting"].includes(document.status))
+      actions.push("delete");
+    return { ...document, available_actions: actions };
+  };
   function paginate<T>(items: T[], params: URLSearchParams) {
     const page = Math.max(1, Number(params.get("page")) || 1),
       page_size = Math.min(
@@ -230,12 +238,14 @@ export function createMockTransport(options: MockOptions = {}) {
       const level = params.get("permission_level"),
         creator = params.get("creator_id"),
         status = params.get("status"),
+        department = params.get("department_id"),
         q = params.get("q")?.toLowerCase();
       items = items.filter(
         (item) =>
           (!level || item.permission_level === Number(level)) &&
           (!creator || item.creator.user_id === creator) &&
           (!status || item.status === status) &&
+          (!department || documentDepartments.get(item.document_id) === department) &&
           (!q ||
             [item.filename, item.title, item.preview]
               .join(" ")
@@ -308,7 +318,7 @@ export function createMockTransport(options: MockOptions = {}) {
       });
     }
     const docMatch = route.match(
-      /^\/api\/v1\/documents\/([^/]+)(?:\/(permissions|reindex))?$/,
+      /^\/api\/v1\/documents\/([^/]+)(?:\/(permissions|department|reindex))?$/,
     );
     if (docMatch) {
       const document = documents.find(
@@ -330,6 +340,21 @@ export function createMockTransport(options: MockOptions = {}) {
           return invalid("permission_level", "Choose Level 1, 2 or 3");
         document.permission_level = payload.permission_level as PermissionLevel;
         document.updated_at = now();
+        return json(view(document, user));
+      }
+      if (method === "PATCH" && action === "department") {
+        const departmentId = String(payload.department_id ?? "").trim();
+        const departments = new Set([
+          "Global", "General", "Executive", "HR", "Finance", "Legal",
+          "Engineering", "Operations", "IT", "Sales", "Marketing",
+        ]);
+        if (!departments.has(departmentId))
+          return invalid("department_id", "Choose a supported department");
+        document.status = "processing";
+        documentDepartments.set(document.document_id, departmentId);
+        document.department_id = departmentId;
+        document.updated_at = now();
+        document.status = "indexed";
         return json(view(document, user));
       }
       if (method === "POST" && action === "reindex") {
@@ -457,6 +482,9 @@ export function createMockTransport(options: MockOptions = {}) {
               (item) =>
                 canRead(item, user) &&
                 item.status === "indexed" &&
+                (!filters.department ||
+                  documentDepartments.get(item.document_id) ===
+                    filters.department) &&
                 (!filters.permission_level ||
                   Number(filters.permission_level) === item.permission_level) &&
                 (topics[item.document_id]?.test(query) ||

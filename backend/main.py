@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from backend.database.connection import get_db
 from backend.database.models import Document
+from backend.department_access import visible_department_ids
 from backend.rag_service import search_debug as retrieve_debug
 from backend.rag_service import get_chunk_content
 from backend.services.answer_generation_service import generate_answer
@@ -40,6 +41,10 @@ from backend.services.document_service import (
 from backend.services.document_permission_service import (
     change_document_permission,
     DocumentNotClaimableError,
+)
+from backend.services.document_department_service import (
+    change_document_department,
+    DocumentNotClaimableError as DocumentDepartmentNotClaimableError,
 )
 from backend.services.document_reindex_service import (
     claim_document_for_reindex,
@@ -250,6 +255,10 @@ class DocumentReindexResponse(BaseModel):
 
 class DocumentPermissionUpdateRequest(BaseModel):
     permission_level: int = Field(ge=1, le=3)
+
+
+class DocumentDepartmentUpdateRequest(BaseModel):
+    department_id: str = Field(min_length=1)
 
 
 class HealthResponse(BaseModel):
@@ -643,6 +652,7 @@ def get_document_actions(
 
     if document.status == "indexed":
         actions.append("change_permission")
+        actions.append("change_department")
 
     if document.status in ("indexed", "failed"):
         actions.append("reindex")
@@ -783,6 +793,11 @@ def get_conversation_endpoint(
                 clearance_level=current_user.clearance,
                 department_id=current_user.department,
                 is_admin=current_user.role == "admin",
+                visible_departments=visible_department_ids(
+                    username=current_user.username,
+                    department_id=current_user.department,
+                    is_admin=current_user.role == "admin",
+                ),
             )
         )
 
@@ -1124,6 +1139,7 @@ def list_documents_endpoint(
     permission_level: int | None = Query(
         default=None, ge=1, le=3
     ),
+    department_id: str | None = None,
     creator_id: str | None = None,
     status: Literal[
         "processing", "indexed", "failed", "deleting"
@@ -1139,11 +1155,17 @@ def list_documents_endpoint(
         clearance_level=current_user.clearance,
         department_id=current_user.department,
         is_admin=current_user.role == "admin",
+        visible_departments=visible_department_ids(
+            username=current_user.username,
+            department_id=current_user.department,
+            is_admin=current_user.role == "admin",
+        ),
         page=page,
         page_size=page_size,
         sort_by=sort_by,
         sort_order=sort_order,
         permission_level=permission_level,
+        department_filter=department_id,
         creator_id=creator_id,
         status=status,
         q=q,
@@ -1202,13 +1224,13 @@ def get_document_detail(
             detail="Document not found",
         )
 
-    # Non-admin users can only access their own department
-    # or documents shared with Global.
+    # Non-admin users can access only their server-approved departments.
     if current_user.role != "admin":
-        if document.department_id not in (
-            current_user.department,
-            "Global",
-        ):
+        department_scope = visible_department_ids(
+            username=current_user.username,
+            department_id=current_user.department,
+        )
+        if document.department_id not in department_scope:
             raise HTTPException(
                 status_code=404,
                 detail="Document not found",
@@ -1266,10 +1288,11 @@ def get_document_chunk_preview(
 
     # Step 3: Verify department access.
     if current_user.role != "admin":
-        if document.department_id not in (
-            current_user.department,
-            "Global",
-        ):
+        department_scope = visible_department_ids(
+            username=current_user.username,
+            department_id=current_user.department,
+        )
+        if document.department_id not in department_scope:
             raise HTTPException(
                 status_code=404,
                 detail="Source not found",
@@ -1482,6 +1505,68 @@ def update_document_permissions(
     )
 
 
+@app.patch(
+    "/api/v1/documents/{document_id}/department",
+    response_model=DocumentSummary,
+)
+def update_document_department_route(
+    document_id: str,
+    payload: DocumentDepartmentUpdateRequest,
+    user: Annotated[
+        AuthenticatedUser,
+        Depends(require_manage_permission),
+    ],
+    db: Annotated[Session, Depends(get_db)],
+) -> DocumentSummary:
+    """Update a document's department scope (admin only)."""
+
+    department_id = payload.department_id.strip()
+    if department_id not in UPLOAD_DEPARTMENTS:
+        raise HTTPException(
+            status_code=422,
+            detail="Choose a supported department",
+        )
+
+    try:
+        updated_document = change_document_department(
+            db,
+            create_client(),
+            document_id=document_id,
+            new_department_id=department_id,
+        )
+    except DocumentDepartmentNotClaimableError as exc:
+        try:
+            document = db.get(Document, document_id)
+        except Exception as db_exc:
+            logger.exception("Document lookup failed: %s", document_id)
+            raise HTTPException(
+                status_code=503,
+                detail="Document service is unavailable",
+            ) from db_exc
+
+        if document is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Document not found",
+            ) from exc
+
+        raise HTTPException(
+            status_code=409,
+            detail="Document is not available for department update",
+        ) from exc
+    except Exception as exc:
+        logger.exception("Document department update failed: %s", document_id)
+        raise HTTPException(
+            status_code=503,
+            detail="Document department update is unavailable",
+        ) from exc
+
+    return document_to_summary(
+        updated_document,
+        available_actions=get_document_actions(updated_document, user),
+    )
+
+
 
 @app.post(
     "/api/v1/search",
@@ -1495,7 +1580,16 @@ def search(
     db: Annotated[Session, Depends(get_db)],
 ) -> SearchResponse:
     department_filter = payload.filters.get("department")
-    if department_filter and user.role != "admin" and department_filter not in {user.department, "Global"}:
+    department_scope = visible_department_ids(
+        username=user.username,
+        department_id=user.department,
+        is_admin=user.role == "admin",
+    )
+    if (
+        department_filter
+        and department_scope is not None
+        and department_filter not in department_scope
+    ):
         raise HTTPException(status_code=403, detail="Department filter is outside your access scope")
 
     try:
@@ -1505,6 +1599,7 @@ def search(
             clearance_level=user.clearance,
             department_id=user.department,
             is_admin=user.role == "admin",
+            visible_departments=department_scope,
             department_filter=department_filter,
         )
 
@@ -1518,6 +1613,7 @@ def search(
                 clearance_level=user.clearance,
                 department_id=user.department,
                 is_executive=user.role == "admin",
+                visible_departments=department_scope,
                 department_filter=department_filter,
                 authorized_documents=authorized_documents,
             )
